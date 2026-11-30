@@ -2,7 +2,7 @@
 # Based on the AUR cursor-bin package.
 
 pkgname=cursor
-pkgver=3.32.10
+pkgver=3.32.24
 pkgrel=1
 pkgdesc='AI-first coding environment'
 arch=('x86_64')
@@ -24,7 +24,7 @@ conflicts=('cursor-bin')
 options=(!strip !debug) # Do not break the VSCode extension host.
 
 # Updated by update.sh from cursor.com/api/download.
-_commit=0d3b96e46ce65af82ed74bc6f14883b33e1a0597
+_commit=35373c21b6adbc9abeeaff77fdc78e2c008ba8a2
 _deb="cursor_${pkgver}_amd64.deb"
 
 source=(
@@ -32,7 +32,7 @@ source=(
   "https://gitlab.archlinux.org/archlinux/packaging/packages/code/-/raw/main/code."{sh,mjs}
   rg.sh
 )
-sha256sums=('61d621ffcbdb007efa43df8075d2ff70a77fb74af585dbc2bb8f8158f6ccee4e'
+sha256sums=('ca11c0fad055f87569c8b247cd983c1f7f0953411745d9e5170980e092409e7e'
             '5da1525b5fe804b9192c05e1cbf8d751d852e3717fb2787c7ffe98fd5d93e8c1'
             '1ffe389c5caeb1b022cd5ee8616cab62fba168c5efba88d119db9b483878b941'
             '726022284725e2e971a17b9f900b90ae993ee70127fca2f6adb89e2f7e0a3610')
