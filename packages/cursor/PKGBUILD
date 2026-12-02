@@ -2,7 +2,7 @@
 # Based on the AUR cursor-bin package.
 
 pkgname=cursor
-pkgver=3.32.24
+pkgver=3.32.25
 pkgrel=1
 pkgdesc='AI-first coding environment'
 arch=('x86_64')
@@ -25,7 +25,7 @@ makedepends=('git') # fetches the code packaging repo tracked below
 options=(!strip !debug) # Do not break the VSCode extension host.
 
 # Updated by update.sh from cursor.com/api/download.
-_commit=35373c21b6adbc9abeeaff77fdc78e2c008ba8a2
+_commit=d3b7354f6e7809088c6623719f50cfbdf33a048f
 _deb="cursor_${pkgver}_amd64.deb"
 # Arch's `code` packaging repo, source of the launcher scripts vendored below.
 # Tracks main instead of a pinned commit: the scripts are tiny and change
@@ -39,7 +39,7 @@ source=(
   "git+${_coderepo}#branch=main"
   rg.sh
 )
-sha256sums=('ca11c0fad055f87569c8b247cd983c1f7f0953411745d9e5170980e092409e7e'
+sha256sums=('17a136025eb9455475e2f45d7476d2494a20dc0988367fb4d731606bc2b4a150'
             'SKIP'
             '726022284725e2e971a17b9f900b90ae993ee70127fca2f6adb89e2f7e0a3610')
 noextract=("$_deb") # Avoid unpacking the deb itself; package() streams data.tar.xz.

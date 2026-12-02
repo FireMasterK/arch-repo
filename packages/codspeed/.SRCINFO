@@ -1,6 +1,6 @@
 pkgbase = codspeed
 	pkgdesc = CodSpeed test runner
-	pkgver = 5.8.0
+	pkgver = 5.8.1
 	pkgrel = 1
 	url = https://github.com/CodSpeedHQ/codspeed
 	arch = x86_64
@@ -14,7 +14,7 @@ pkgbase = codspeed
 	provides = codspeed-bin
 	conflicts = codspeed-bin
 	replaces = codspeed-bin
-	source = codspeed-runner-x86_64-unknown-linux-musl.tar.gz::https://github.com/CodSpeedHQ/codspeed/releases/download/v5.8.0/codspeed-runner-x86_64-unknown-linux-musl.tar.gz
-	sha256sums = e2c236ce214333b2989dce5912d1ddb923b808bb6cba0bf5cd1fc335aa7ee340
+	source = codspeed-runner-x86_64-unknown-linux-musl.tar.gz::https://github.com/CodSpeedHQ/codspeed/releases/download/v5.8.1/codspeed-runner-x86_64-unknown-linux-musl.tar.gz
+	sha256sums = 7a9839f7ecaea304c3660f863362a1c764cd6d993e50e7c586b2763cb4b14caf
 
 pkgname = codspeed
