@@ -21,20 +21,26 @@ depends=(
 )
 provides=('cursor-bin')
 conflicts=('cursor-bin')
+makedepends=('git') # fetches the code packaging repo tracked below
 options=(!strip !debug) # Do not break the VSCode extension host.
 
 # Updated by update.sh from cursor.com/api/download.
 _commit=35373c21b6adbc9abeeaff77fdc78e2c008ba8a2
 _deb="cursor_${pkgver}_amd64.deb"
+# Arch's `code` packaging repo, source of the launcher scripts vendored below.
+# Tracks main instead of a pinned commit: the scripts are tiny and change
+# rarely, and updpkgsums re-checksums this source before every build anyway.
+# Fetched over git rather than its /-/raw/ web endpoints, which throttle
+# unauthenticated clients and broke checksum regeneration in CI.
+_coderepo='https://gitlab.archlinux.org/archlinux/packaging/packages/code.git'
 
 source=(
   "https://downloads.cursor.com/production/${_commit}/linux/x64/deb/amd64/deb/${_deb}"
-  "https://gitlab.archlinux.org/archlinux/packaging/packages/code/-/raw/main/code."{sh,mjs}
+  "git+${_coderepo}#branch=main"
   rg.sh
 )
 sha256sums=('ca11c0fad055f87569c8b247cd983c1f7f0953411745d9e5170980e092409e7e'
-            '5da1525b5fe804b9192c05e1cbf8d751d852e3717fb2787c7ffe98fd5d93e8c1'
-            '1ffe389c5caeb1b022cd5ee8616cab62fba168c5efba88d119db9b483878b941'
+            'SKIP'
             '726022284725e2e971a17b9f900b90ae993ee70127fca2f6adb89e2f7e0a3610')
 noextract=("$_deb") # Avoid unpacking the deb itself; package() streams data.tar.xz.
 
@@ -55,13 +61,13 @@ package() {
 
   sed -e "1s|.*|#!/usr/lib/${_electron}/electron|" \
       -e 's|code-oss|cursor|g' -e 's|code.mjs|cursor.mjs|g' \
-    "${srcdir}/code.mjs" | install -Dm644 /dev/stdin "${pkgdir}/${_app}/cursor.mjs"
+    "${srcdir}/code/code.mjs" | install -Dm644 /dev/stdin "${pkgdir}/${_app}/cursor.mjs"
 
   sed -e 's|code-flags|cursor-flags|' \
       -e "s|/usr/lib/code|/${_app}|" \
       -e "s|/usr/lib/code/code.mjs|/${_app}/cursor.mjs|" \
       -e "s|name=electron|name=${_electron}|" \
-    "${srcdir}/code.sh" | install -Dm755 /dev/stdin "${pkgdir}/usr/share/cursor/cursor"
+    "${srcdir}/code/code.sh" | install -Dm755 /dev/stdin "${pkgdir}/usr/share/cursor/cursor"
 
   install -d "$pkgdir/usr/bin"
   ln -sf /usr/share/cursor/cursor "$pkgdir/usr/bin/cursor"

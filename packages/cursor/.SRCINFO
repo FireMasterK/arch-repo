@@ -5,6 +5,7 @@ pkgbase = cursor
 	url = https://www.cursor.com
 	arch = x86_64
 	license = LicenseRef-Cursor_EULA
+	makedepends = git
 	depends = xdg-utils
 	depends = ripgrep
 	depends = electron43
@@ -18,12 +19,10 @@ pkgbase = cursor
 	options = !strip
 	options = !debug
 	source = https://downloads.cursor.com/production/35373c21b6adbc9abeeaff77fdc78e2c008ba8a2/linux/x64/deb/amd64/deb/cursor_3.32.24_amd64.deb
-	source = https://gitlab.archlinux.org/archlinux/packaging/packages/code/-/raw/main/code.sh
-	source = https://gitlab.archlinux.org/archlinux/packaging/packages/code/-/raw/main/code.mjs
+	source = git+https://gitlab.archlinux.org/archlinux/packaging/packages/code.git#branch=main
 	source = rg.sh
 	sha256sums = ca11c0fad055f87569c8b247cd983c1f7f0953411745d9e5170980e092409e7e
-	sha256sums = 5da1525b5fe804b9192c05e1cbf8d751d852e3717fb2787c7ffe98fd5d93e8c1
-	sha256sums = 1ffe389c5caeb1b022cd5ee8616cab62fba168c5efba88d119db9b483878b941
+	sha256sums = SKIP
 	sha256sums = 726022284725e2e971a17b9f900b90ae993ee70127fca2f6adb89e2f7e0a3610
 
 pkgname = cursor
