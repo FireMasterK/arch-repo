@@ -1,7 +1,7 @@
 pkgbase = ente-desktop
 	pkgdesc = Desktop app for ente Photos
 	pkgver = 2.0.0
-	pkgrel = 1
+	pkgrel = 2
 	url = https://ente.com/
 	arch = x86_64
 	license = AGPL-3.0-only

@@ -1,7 +1,7 @@
 pkgbase = liquidlauncher
 	pkgdesc = Custom Minecraft launcher for LiquidBounce
 	pkgver = 0.7.1
-	pkgrel = 1
+	pkgrel = 2
 	url = https://liquidbounce.net
 	arch = x86_64
 	license = GPL-3.0-only

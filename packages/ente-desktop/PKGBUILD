@@ -3,7 +3,7 @@
 
 pkgname=ente-desktop
 pkgver=2.0.0
-pkgrel=1
+pkgrel=2
 pkgdesc='Desktop app for ente Photos'
 arch=('x86_64')
 url='https://ente.com/'
