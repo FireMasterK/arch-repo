@@ -18,6 +18,12 @@
 # it would re-pack the same upstream artifact: a large download and a duplicate
 # package. Its versions otherwise come from its updater alone.
 #
+# The same reasoning applies to every package for the files the pipeline writes
+# itself: a push that only touches `smoke-verified.txt` or `.SRCINFO` under a
+# package directory rebuilds nothing, because neither is a build input. Without
+# that, recording a passing dependency re-check would rebuild a source package
+# from scratch for a file that cannot affect its contents.
+#
 # Outputs (to $GITHUB_OUTPUT when running in Actions):
 #   packages - space separated names of the source packages the push touched
 #   tooling  - "true" when the push changed scripts/build-package.sh, which
@@ -82,6 +88,25 @@ binary_repack_changed() {
   old=$(pkg_identity "$1" "$3")
   new=$(pkg_identity "$2" "$3")
   [[ -z $old || $old != "$new" ]]
+}
+
+# metadata_only_change <newline separated changed paths>
+# True when every path the push changed inside one package directory is written
+# by the pipeline instead of being a build input. `smoke-verified.txt` records a
+# dependency set that already passed its re-check (see sync_verified), and
+# `.SRCINFO` is regenerated from the PKGBUILD by the build driver, so neither can
+# change what makepkg produces: rebuilding on them would repack identical output.
+metadata_only_change() {
+  local file rel
+  while IFS= read -r file; do
+    [[ -n $file ]] || continue
+    rel=${file#packages/*/}
+    case $rel in
+      smoke-verified.txt | .SRCINFO) ;;
+      *) return 1 ;;
+    esac
+  done <<<"$1"
+  return 0
 }
 
 # deleted_package_names <rev> <directory>
@@ -156,9 +181,24 @@ elif grep -qxF -- 'scripts/build-package.sh' <<<"$files"; then
 else
   # Deleted package directories are not in this diff (it keeps additions,
   # copies, modifications and renames); they were collected above as removals.
+  #
+  # Group the changed paths by package: deciding whether a package changed in a
+  # way that matters needs to know every path the push touched under it, not
+  # just the package name.
+  declare -A touched=()
+  while IFS= read -r file; do
+    [[ -n $file ]] || continue
+    pkg=${file#packages/}
+    touched[${pkg%%/*}]+="$file"$'\n'
+  done <<<"$files"
+
   while IFS= read -r pkg; do
     [[ -n $pkg ]] || continue
     [[ -f $root/packages/$pkg/PKGBUILD ]] || continue
+    if metadata_only_change "${touched[$pkg]}"; then
+      log "$pkg: only pipeline-written metadata changed, so a push does not rebuild it"
+      continue
+    fi
     if ! builds_from_source "$root" "$pkg"; then
       # A binary repack only needs a rebuild when the push changed what it
       # downloads. Anything else (a comment, a dependency, a README) would
@@ -172,7 +212,7 @@ else
       continue
     fi
     packages+=("$pkg")
-  done < <(sed -n 's#^packages/\([^/]*\)/.*#\1#p' <<<"$files" | sort -u)
+  done < <(printf '%s\n' "${!touched[@]}" | sort)
 fi
 
 emit() {
