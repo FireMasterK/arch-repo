@@ -3,7 +3,7 @@
 
 pkgname=grok-bot
 pkgver=1.6.0
-pkgrel=2
+pkgrel=3
 pkgdesc='Grok Bot desktop agent'
 arch=('x86_64')
 url='https://cursor.com'
