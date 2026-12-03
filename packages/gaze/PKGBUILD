@@ -1,0 +1,40 @@
+# Maintainer: Kavin <20838718+FireMasterK@users.noreply.github.com>
+# Based on the AUR gaze-bin package.
+
+pkgname=gaze
+pkgver=0.6.0
+pkgrel=1
+pkgdesc='Daemon, CLI and PAM integration for Gaze face authentication'
+arch=('x86_64')
+url='https://gaze.gundulabs.com'
+license=('GPL-3.0-or-later')
+depends=(
+  gcc-libs
+  glibc
+  gst-plugin-pipewire
+  gst-plugins-base
+  gst-plugins-good
+  pam
+  tpm2-tss
+  zlib
+)
+# The AUR's gaze-bin is the same upstream package and installs the same files.
+conflicts=('gaze-bin')
+backup=('etc/dbus-1/system.d/com.gundulabs.Gaze.conf' 'etc/gaze/config.toml')
+install='gaze.install'
+options=('!strip' '!debug')
+
+# Updated by update.sh from GitHub releases. Upstream publishes an Arch package
+# already, which is repacked here so this repository owns versioning and the
+# install hook.
+_pkg="gaze-${pkgver}-1-x86_64.pkg.tar.zst"
+source=("${_pkg}::https://github.com/GunduLabs/gaze/releases/download/v${pkgver}/${_pkg}")
+sha256sums=('8343c0e0d2a0732f5e61695a32e40faa8f55b08cf38cb9882df0dd7218a0bb7c')
+
+package() {
+  bsdtar -xpf "$_pkg" -C "$pkgdir"
+  # .PKGINFO, .MTREE and .INSTALL are pacman metadata for the inner package and
+  # must not become part of ours. The hooks are re-declared through install=,
+  # which is the only way makepkg runs them for a wrapper package.
+  find "$pkgdir" -maxdepth 1 -type f -name '.*' -delete
+}

@@ -1,0 +1,107 @@
+# Maintainer: Kavin <20838718+FireMasterK@users.noreply.github.com>
+# Based on the AUR dbgate-bin package.
+
+pkgname=dbgate
+pkgver=7.3.7
+pkgrel=1
+pkgdesc='Database manager for MySQL, PostgreSQL, SQL Server, MongoDB, SQLite and others'
+arch=('x86_64')
+url='https://www.dbgate.io/'
+license=('GPL-3.0-or-later' 'MIT')
+# The deb bundles Electron 44, so only the system libraries Chromium links
+# against are needed. The list is the deb's own Depends plus Electron's NEEDED
+# entries, so no electronNN package is dragged in.
+depends=(
+  alsa-lib
+  at-spi2-core
+  cairo
+  dbus
+  expat
+  fontconfig
+  freetype2
+  gcc-libs
+  glib2
+  glibc
+  gtk3
+  hicolor-icon-theme
+  libcups
+  libdrm
+  libglvnd
+  libnotify
+  libpng
+  libsecret
+  libx11
+  libxcb
+  libxcomposite
+  libxdamage
+  libxext
+  libxfixes
+  libxkbcommon
+  libxrandr
+  libxrender
+  libxss
+  libxtst
+  mesa
+  nss
+  pango
+  systemd-libs
+  util-linux-libs
+  xdg-utils
+  zlib
+)
+optdepends=(
+  'libappindicator: tray icon support'
+  'openssh: SSH tunnels to remote databases'
+)
+# No repo package uses this name; only the AUR's dbgate-bin has to give way.
+conflicts=('dbgate-bin')
+# The upstream binary bundles Electron; stripping breaks the app.
+options=('!strip' '!debug')
+
+# Updated by update.sh from GitHub releases.
+_deb="dbgate-${pkgver}-linux_amd64.deb"
+source=(
+  "${_deb}::https://github.com/dbgate/dbgate/releases/download/v${pkgver}/${_deb}"
+  "LICENSE-${pkgver}::https://raw.githubusercontent.com/dbgate/dbgate/v${pkgver}/LICENSE"
+)
+sha256sums=('407af13ec4b343a3bdaa471d5bb522a5cacb4cdd8cab46c24fca16f4e94586dd'
+            '3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986')
+noextract=("$_deb") # package() streams data.tar.xz out of the deb itself.
+
+package() {
+  bsdtar -xOf "$_deb" data.tar.xz | bsdtar -C "$pkgdir" -xJf -
+
+  local app="$pkgdir/opt/DbGate"
+  local res="$app/resources/app.asar.unpacked"
+
+  # Drop the prebuilt native modules for platforms this package cannot run on;
+  # they account for tens of megabytes and node never loads them here.
+  find "$res" -mindepth 1 -type d \
+    \( -name '*darwin*' -o -name '*android*' -o -name '*bsd*' \
+    -o -name '*musl*' -o -name '*loong*' -o -name '*riscv*' \
+    -o -name '*win32*' -o -name '*ia32*' -o -name '*arm*' \) \
+    -prune -exec rm -rf {} +
+  find "$res" -mindepth 1 -type f \
+    \( -name '*darwin*.node' -o -name '*android*.node' -o -name 'win32*.node' \
+    -o -name '*ia32*.node' -o -name '*arm*.node' \) -delete
+  rm -f "$app/resources/default_app.asar"
+
+  # The deb's app.asar.unpacked is mode 0700 upstream, which makes the bundled
+  # SQLite module unreadable to regular users.
+  find "$app/resources" -type d -exec chmod 755 {} +
+
+  # The deb's desktop entry already points at /opt/DbGate/dbgate and installs
+  # its hicolor icons; only the CLI symlink is missing.
+  install -d "$pkgdir/usr/bin"
+  ln -s /opt/DbGate/dbgate "$pkgdir/usr/bin/dbgate"
+
+  # The deb ships Electron's and Chromium's licenses; add DbGate's own.
+  install -Dm644 "LICENSE-${pkgver}" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  ln -s /opt/DbGate/LICENSE.electron.txt \
+    "$pkgdir/usr/share/licenses/$pkgname/LICENSE.electron.txt"
+  ln -s /opt/DbGate/LICENSES.chromium.html \
+    "$pkgdir/usr/share/licenses/$pkgname/LICENSES.chromium.html"
+
+  # Debian's changelog has no value next to the upstream release notes.
+  rm -rf "$pkgdir/usr/share/doc"
+}

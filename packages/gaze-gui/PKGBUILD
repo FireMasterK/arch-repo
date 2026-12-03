@@ -1,0 +1,33 @@
+# Maintainer: Kavin <20838718+FireMasterK@users.noreply.github.com>
+# Based on the AUR gaze-gui-bin package.
+
+pkgname=gaze-gui
+pkgver=0.6.0
+pkgrel=1
+pkgdesc='GTK4/Adwaita setup GUI for Gaze'
+arch=('x86_64')
+url='https://gaze.gundulabs.com'
+license=('GPL-3.0-or-later')
+depends=(
+  gcc-libs
+  glibc
+  gst-plugin-pipewire
+  gst-plugins-base
+  gst-plugins-good
+  gtk4
+  libadwaita
+  zlib
+)
+conflicts=('gaze-gui-bin')
+options=('!strip' '!debug')
+
+# Updated by update.sh from GitHub releases. Upstream publishes an Arch package.
+_pkg="gaze-gui-${pkgver}-1-x86_64.pkg.tar.zst"
+source=("${_pkg}::https://github.com/GunduLabs/gaze/releases/download/v${pkgver}/${_pkg}")
+sha256sums=('5314d2086ef3fd3a2d0ac46b7ff3911c658f50a947a20b3ac58484048e6c3abd')
+
+package() {
+  bsdtar -xpf "$_pkg" -C "$pkgdir"
+  # .PKGINFO and .MTREE describe the inner package; they are not files of ours.
+  find "$pkgdir" -maxdepth 1 -type f -name '.*' -delete
+}

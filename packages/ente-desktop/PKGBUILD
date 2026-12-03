@@ -1,0 +1,108 @@
+# Maintainer: Kavin <20838718+FireMasterK@users.noreply.github.com>
+# Based on the AUR ente-desktop-bin package.
+
+pkgname=ente-desktop
+pkgver=2.0.0
+pkgrel=1
+pkgdesc='Desktop app for ente Photos'
+arch=('x86_64')
+url='https://ente.com/'
+license=('AGPL-3.0-only')
+# The .pacman release bundles Electron 42 and ffmpeg. The dependency list below
+# is upstream's own, plus the system libraries Electron links against, so no
+# electronNN package is required.
+depends=(
+  alsa-lib
+  at-spi2-core
+  c-ares
+  cairo
+  dbus
+  expat
+  ffmpeg
+  fontconfig
+  freetype2
+  gcc-libs
+  glib2
+  glibc
+  gtk3
+  hicolor-icon-theme
+  libappindicator
+  libcups
+  libdrm
+  libevent
+  libglvnd
+  libnotify
+  libpng
+  libvpx
+  libx11
+  libxcb
+  libxcomposite
+  libxdamage
+  libxext
+  libxfixes
+  libxkbcommon
+  libxrandr
+  libxrender
+  libxss
+  libxtst
+  libxslt
+  mesa
+  minizip
+  nss
+  pango
+  re2
+  snappy
+  systemd-libs
+  util-linux-libs
+  xdg-utils
+  zlib
+)
+conflicts=('ente-desktop-bin')
+# The upstream binary bundles Electron; stripping breaks the app.
+options=('!strip' '!debug')
+
+# Updated by update.sh from GitHub releases.
+_pacman="ente-${pkgver}-x64.pacman"
+source=(
+  "${_pacman}::https://github.com/ente-io/photos-desktop/releases/download/v${pkgver}/${_pacman}"
+  "LICENSE-${pkgver}::https://raw.githubusercontent.com/ente-io/photos-desktop/v${pkgver}/LICENSE"
+)
+sha256sums=('d8153cce606a09752fe210b18351a278e4027cfe4cba10206e5b88a1f8bece78'
+            '0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0')
+noextract=("$_pacman") # package() unpacks the inner pacman package itself.
+
+package() {
+  bsdtar -xf "$_pacman" -C "$pkgdir"
+  # .PKGINFO, .MTREE and .INSTALL describe upstream's package, not ours.
+  rm -f "$pkgdir/.PKGINFO" "$pkgdir/.MTREE" "$pkgdir/.INSTALL"
+
+  local app="$pkgdir/opt/ente"
+
+  # Replace the bundled ffmpeg with Arch's, so codec and security fixes come
+  # from the repository instead of being frozen into this repack.
+  ln -sf /usr/bin/ffmpeg "$app/resources/ffmpeg/ffmpeg"
+
+  # The package has no /usr/bin entry; its desktop file points at /opt/ente.
+  install -d "$pkgdir/usr/bin"
+  ln -s /opt/ente/ente "$pkgdir/usr/bin/ente"
+
+  # electron-builder ships an unconfined userns profile that Debian's postinst
+  # copies to /etc/apparmor.d; pacman never runs that hook.
+  install -Dm644 "$app/resources/apparmor-profile" "$pkgdir/etc/apparmor.d/ente"
+
+  # The SUID chrome-sandbox is only needed when user namespaces are
+  # unavailable (e.g. linux-hardened). Stock Arch kernels provide them.
+  if ! { [[ -L /proc/self/ns/user ]] && unshare --user true; }; then
+    chmod 4755 "$app/chrome-sandbox"
+  fi
+
+  # The shipped appdata file lives next to the asar; it belongs in metainfo.
+  install -Dm644 "$app/resources/io.ente.photos.appdata.xml" \
+    "$pkgdir/usr/share/metainfo/${pkgname}.appdata.xml"
+
+  install -Dm644 "LICENSE-${pkgver}" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  ln -s /opt/ente/LICENSE.electron.txt \
+    "$pkgdir/usr/share/licenses/$pkgname/LICENSE.electron.txt"
+  ln -s /opt/ente/LICENSES.chromium.html \
+    "$pkgdir/usr/share/licenses/$pkgname/LICENSES.chromium.html"
+}

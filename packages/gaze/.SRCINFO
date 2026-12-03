@@ -1,0 +1,25 @@
+pkgbase = gaze
+	pkgdesc = Daemon, CLI and PAM integration for Gaze face authentication
+	pkgver = 0.6.0
+	pkgrel = 1
+	url = https://gaze.gundulabs.com
+	install = gaze.install
+	arch = x86_64
+	license = GPL-3.0-or-later
+	depends = gcc-libs
+	depends = glibc
+	depends = gst-plugin-pipewire
+	depends = gst-plugins-base
+	depends = gst-plugins-good
+	depends = pam
+	depends = tpm2-tss
+	depends = zlib
+	conflicts = gaze-bin
+	options = !strip
+	options = !debug
+	backup = etc/dbus-1/system.d/com.gundulabs.Gaze.conf
+	backup = etc/gaze/config.toml
+	source = gaze-0.6.0-1-x86_64.pkg.tar.zst::https://github.com/GunduLabs/gaze/releases/download/v0.6.0/gaze-0.6.0-1-x86_64.pkg.tar.zst
+	sha256sums = 8343c0e0d2a0732f5e61695a32e40faa8f55b08cf38cb9882df0dd7218a0bb7c
+
+pkgname = gaze

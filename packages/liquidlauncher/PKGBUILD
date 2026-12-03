@@ -1,0 +1,54 @@
+# Maintainer: Kavin <20838718+FireMasterK@users.noreply.github.com>
+# Based on the AUR liquidlauncher-bin package.
+
+pkgname=liquidlauncher
+pkgver=0.7.1
+pkgrel=1
+pkgdesc='Custom Minecraft launcher for LiquidBounce'
+arch=('x86_64')
+url='https://liquidbounce.net'
+license=('GPL-3.0-only')
+# Tauri/WRY app: WebKitGTK draws the UI, so the GTK 3 stack is what it links
+# against.
+depends=(
+  cairo
+  dbus
+  gcc-libs
+  gdk-pixbuf2
+  glib2
+  glibc
+  gtk3
+  hicolor-icon-theme
+  libsoup3
+  webkit2gtk-4.1
+)
+# The AUR's liquidlauncher-bin installs the same launcher.
+conflicts=('liquidlauncher-bin')
+optdepends=('xdg-utils: open links in the desktop browser')
+options=('!strip' '!debug')
+
+# Updated by update.sh from GitHub releases.
+_deb="LiquidLauncher_${pkgver}_amd64.deb"
+source=(
+  "${_deb}::https://github.com/CCBlueX/LiquidLauncher/releases/download/v${pkgver}/${_deb}"
+  "LICENSE-${pkgver}::https://raw.githubusercontent.com/CCBlueX/LiquidLauncher/v${pkgver}/LICENSE"
+)
+sha256sums=('2f95e3732d5dcf3794905cca98d668ad96233fa73725623ff19830425ac0df8f'
+            '2144461d0a6623dd762732e25c9c8349b0d20c573d5f7e84e30baf4a1a0b9583')
+noextract=("$_deb") # package() streams data.tar.gz out of the deb itself.
+
+package() {
+  bsdtar -xOf "$_deb" data.tar.gz | bsdtar -C "$pkgdir" -xzf -
+
+  # The launcher can download and replace its own binary. pacman owns package
+  # files, so keep the real binary in /usr/lib and launch it with the built-in
+  # updater disabled.
+  install -dm755 "$pkgdir/usr/lib/liquidlauncher"
+  mv "$pkgdir/usr/bin/liquidlauncher" "$pkgdir/usr/lib/liquidlauncher/"
+  install -Dm755 /dev/stdin "$pkgdir/usr/bin/liquidlauncher" <<'EOF'
+#!/bin/sh
+LIQUIDLAUNCHER_SKIP_UPDATE=1 exec /usr/lib/liquidlauncher/liquidlauncher "$@"
+EOF
+
+  install -Dm644 "LICENSE-${pkgver}" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

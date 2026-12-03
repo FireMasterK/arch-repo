@@ -1,0 +1,27 @@
+# Maintainer: Kavin <20838718+FireMasterK@users.noreply.github.com>
+# Based on the AUR gaze-gnome-extension-bin package.
+
+pkgname=gaze-gnome-extension
+pkgver=0.6.0
+pkgrel=1
+pkgdesc='GNOME Shell extension for Gaze lock screen face authentication'
+arch=('x86_64')
+url='https://gaze.gundulabs.com'
+license=('GPL-3.0-or-later')
+depends=('gnome-shell')
+conflicts=('gaze-gnome-extension-bin')
+backup=('etc/dconf/db/gdm.d/00-gaze-defaults' 'etc/pam.d/gdm-face')
+install='gaze-gnome-extension.install'
+options=('!strip' '!debug')
+
+# Updated by update.sh from GitHub releases. Upstream publishes an Arch package.
+_pkg="gaze-gnome-extension-${pkgver}-1-x86_64.pkg.tar.zst"
+source=("${_pkg}::https://github.com/GunduLabs/gaze/releases/download/v${pkgver}/${_pkg}")
+sha256sums=('5ed587a1de8668d135f3fb6f946edf48ab9e99ff5ec5ecc3f33effe7708f4c49')
+
+package() {
+  bsdtar -xpf "$_pkg" -C "$pkgdir"
+  # .PKGINFO, .MTREE and .INSTALL are the inner package's metadata. The dconf
+  # profile setup is re-declared through install=.
+  find "$pkgdir" -maxdepth 1 -type f -name '.*' -delete
+}

@@ -10,3 +10,10 @@
 | [`valgrind-codspeed`](packages/valgrind-codspeed/) | [valgrind-codspeed](https://github.com/CodSpeedHQ/valgrind-codspeed) source | GitHub `releases/latest` + submodule pin |
 | [`lightning-matrix`](packages/lightning-matrix/) | [Lightning](https://github.com/Mizerd/lightning) source | GitHub `releases/latest` |
 | [`gnome-text-editor-without-save-dialog`](packages/gnome-text-editor-without-save-dialog/) | [GNOME Text Editor](https://apps.gnome.org/TextEditor/) source | GNOME GitLab `releases` |
+| [`dbgate`](packages/dbgate/) | [DbGate](https://github.com/dbgate/dbgate) `.deb` | GitHub `releases/latest` |
+| [`ente-desktop`](packages/ente-desktop/) | [Ente Photos](https://github.com/ente-io/photos-desktop) `.pacman` | GitHub `releases/latest` |
+| [`liquidlauncher`](packages/liquidlauncher/) | [LiquidLauncher](https://github.com/CCBlueX/LiquidLauncher) `.deb` | GitHub `releases/latest` |
+| [`rtk`](packages/rtk/) | [rtk](https://github.com/rtk-ai/rtk) musl tarball | GitHub `releases/latest` |
+| [`gaze`](packages/gaze/) | [Gaze](https://github.com/GunduLabs/gaze) Arch package | GitHub `releases/latest` |
+| [`gaze-gui`](packages/gaze-gui/) | [Gaze](https://github.com/GunduLabs/gaze) Arch package | GitHub `releases/latest` |
+| [`gaze-gnome-extension`](packages/gaze-gnome-extension/) | [Gaze](https://github.com/GunduLabs/gaze) Arch package | GitHub `releases/latest` |
