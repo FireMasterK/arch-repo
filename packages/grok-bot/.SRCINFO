@@ -1,7 +1,7 @@
 pkgbase = grok-bot
 	pkgdesc = Grok Bot desktop agent
 	pkgver = 1.6.0
-	pkgrel = 1
+	pkgrel = 2
 	url = https://cursor.com
 	arch = x86_64
 	license = LicenseRef-Proprietary
@@ -37,7 +37,7 @@ pkgbase = grok-bot
 	source = linux-tray.cjs
 	source = extract-asar.py
 	sha256sums = 578f07267c0f071ba19cf031b2cfeb3bb3ce88b4bd3843415b0cb4040c2152d8
-	sha256sums = 9b3cccfada1dbe44ce794177181515aaf328603484327ef72a914234544bfbf8
+	sha256sums = fa4729d45521b9528d58cb5112f4cb3c4e58396af6d4d57b123a295696c96aba
 	sha256sums = 9ea1f1939677ec7364bc024ec4b87f8873ef41e6b1b5cec407d0a022ca3678f6
 	sha256sums = 86e6a9d2ce60f974c002a0187fdca7f111744ff4a1187dc70ba415fe6c715942
 
