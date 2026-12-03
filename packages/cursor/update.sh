@@ -131,17 +131,34 @@ if [[ $resolved == false ]]; then
   fi
 fi
 
-# deb_electron_version <deb>
-# Prints the Electron version embedded in the deb's launcher binary, e.g. 43.8.4.
-deb_electron_version() {
-  local deb=$1
+# deb_payload <deb>
+# Streams the deb's data.tar.xz member to stdout.
+deb_payload() {
   if command -v bsdtar >/dev/null 2>&1; then
-    bsdtar -xOf "$deb" data.tar.xz
+    bsdtar -xOf "$1" data.tar.xz
   elif command -v ar >/dev/null 2>&1; then
-    ar p "$deb" data.tar.xz
+    ar p "$1" data.tar.xz
   else
     return 1
-  fi | tar -xJO './usr/share/cursor/cursor' 2>/dev/null |
+  fi
+}
+
+# deb_electron_version <deb>
+# Prints the Electron version embedded in the deb's launcher binary, e.g. 43.8.4.
+# Since 3.33 `usr/share/cursor/cursor` is a symlink to the real launcher
+# (`grokbuild` initially, renamed later), and `tar -O` does not follow symlinks,
+# so the link target has to be read as well.
+deb_electron_version() {
+  local deb=$1 link
+  local launcher='./usr/share/cursor/cursor'
+  local -a members=("$launcher")
+
+  link=$(deb_payload "$deb" | tar -tvJf - "$launcher" 2>/dev/null | sed -n 's|.* -> ||p') || link=''
+  if [[ -n $link ]]; then
+    members+=("./usr/share/cursor/${link#./}")
+  fi
+
+  deb_payload "$deb" | tar -xJOf - "${members[@]}" 2>/dev/null |
     grep -aoE 'Electron/[0-9]+(\.[0-9]+)+' |
     sed 's|Electron/||' | sort -uV | tail -n 1
 }
