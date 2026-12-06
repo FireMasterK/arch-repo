@@ -2,8 +2,8 @@
 # Based on the AUR gaze-gui-bin package.
 
 pkgname=gaze-gui
-pkgver=0.6.0
-pkgrel=2
+pkgver=0.6.1
+pkgrel=1
 pkgdesc='GTK4/Adwaita setup GUI for Gaze'
 arch=('x86_64')
 url='https://gaze.gundulabs.com'
@@ -24,7 +24,7 @@ options=('!strip' '!debug')
 # Updated by update.sh from GitHub releases. Upstream publishes an Arch package.
 _pkg="gaze-gui-${pkgver}-1-x86_64.pkg.tar.zst"
 source=("${_pkg}::https://github.com/GunduLabs/gaze/releases/download/v${pkgver}/${_pkg}")
-sha256sums=('5314d2086ef3fd3a2d0ac46b7ff3911c658f50a947a20b3ac58484048e6c3abd')
+sha256sums=('0f07cf8894220e0006e8b59247d2648d6a2f7fc4adb1ee83536493f04d86e205')
 
 package() {
   bsdtar -xpf "$_pkg" -C "$pkgdir"

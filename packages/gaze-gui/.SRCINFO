@@ -1,7 +1,7 @@
 pkgbase = gaze-gui
 	pkgdesc = GTK4/Adwaita setup GUI for Gaze
-	pkgver = 0.6.0
-	pkgrel = 2
+	pkgver = 0.6.1
+	pkgrel = 1
 	url = https://gaze.gundulabs.com
 	arch = x86_64
 	license = GPL-3.0-or-later
@@ -16,7 +16,7 @@ pkgbase = gaze-gui
 	conflicts = gaze-gui-bin
 	options = !strip
 	options = !debug
-	source = gaze-gui-0.6.0-1-x86_64.pkg.tar.zst::https://github.com/GunduLabs/gaze/releases/download/v0.6.0/gaze-gui-0.6.0-1-x86_64.pkg.tar.zst
-	sha256sums = 5314d2086ef3fd3a2d0ac46b7ff3911c658f50a947a20b3ac58484048e6c3abd
+	source = gaze-gui-0.6.1-1-x86_64.pkg.tar.zst::https://github.com/GunduLabs/gaze/releases/download/v0.6.1/gaze-gui-0.6.1-1-x86_64.pkg.tar.zst
+	sha256sums = 0f07cf8894220e0006e8b59247d2648d6a2f7fc4adb1ee83536493f04d86e205
 
 pkgname = gaze-gui
