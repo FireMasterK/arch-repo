@@ -5,7 +5,6 @@ pkgbase = grok-build
 	url = https://www.cursor.com
 	arch = x86_64
 	license = LicenseRef-Cursor_EULA
-	makedepends = git
 	depends = xdg-utils
 	depends = ripgrep
 	depends = electron43
@@ -22,10 +21,12 @@ pkgbase = grok-build
 	options = !strip
 	options = !debug
 	source = https://downloads.cursor.com/production/da7d658efea8dca5259143d66fbb2bbf4d289fc2/linux/x64/deb/amd64/deb/cursor_3.33.34_amd64.deb
-	source = git+https://gitlab.archlinux.org/archlinux/packaging/packages/code.git#branch=main
+	source = code.sh
+	source = code.mjs
 	source = rg.sh
 	sha256sums = bea99f4d976e602e57b317b25bd17b3f9611480fce67b6fd241e17ff85f08328
-	sha256sums = SKIP
+	sha256sums = 5da1525b5fe804b9192c05e1cbf8d751d852e3717fb2787c7ffe98fd5d93e8c1
+	sha256sums = 1ffe389c5caeb1b022cd5ee8616cab62fba168c5efba88d119db9b483878b941
 	sha256sums = 726022284725e2e971a17b9f900b90ae993ee70127fca2f6adb89e2f7e0a3610
 
 pkgname = grok-build

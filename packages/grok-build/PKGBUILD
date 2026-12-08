@@ -25,26 +25,31 @@ depends=(
 provides=('cursor' 'cursor-bin')
 conflicts=('cursor' 'cursor-bin')
 replaces=('cursor')
-makedepends=('git') # fetches the code packaging repo tracked below
 options=(!strip !debug) # Do not break the VSCode extension host.
 
 # Updated by update.sh from cursor.com/api/download.
 _commit=da7d658efea8dca5259143d66fbb2bbf4d289fc2
 _deb="cursor_${pkgver}_amd64.deb"
-# Arch's `code` packaging repo, source of the launcher scripts vendored below.
-# Tracks main instead of a pinned commit: the scripts are tiny and change
-# rarely, and updpkgsums re-checksums this source before every build anyway.
-# Fetched over git rather than its /-/raw/ web endpoints, which throttle
-# unauthenticated clients and broke checksum regeneration in CI.
-_coderepo='https://gitlab.archlinux.org/archlinux/packaging/packages/code.git'
 
 source=(
   "https://downloads.cursor.com/production/${_commit}/linux/x64/deb/amd64/deb/${_deb}"
-  "git+${_coderepo}#branch=main"
+  # Arch's `code` launcher, vendored from
+  #   https://gitlab.archlinux.org/archlinux/packaging/packages/code
+  # at 0da16e3 (2026-10-26; the scripts themselves last changed 2025-03-12),
+  # Copyright Arch Linux contributors, 0BSD.
+  #
+  # Fetched from GitLab in-tree until the mirror clone started coming back
+  # HTTP 403 for the runners' IPs, which aborted every cold-cache build. The
+  # pair is ~2 KiB and effectively frozen, so a local copy removes the only
+  # network dependency the rebuild did not otherwise need; re-copy them
+  # together with the two sha256sums below if upstream ever does change them.
+  code.sh
+  code.mjs
   rg.sh
 )
 sha256sums=('bea99f4d976e602e57b317b25bd17b3f9611480fce67b6fd241e17ff85f08328'
-            'SKIP'
+            '5da1525b5fe804b9192c05e1cbf8d751d852e3717fb2787c7ffe98fd5d93e8c1'
+            '1ffe389c5caeb1b022cd5ee8616cab62fba168c5efba88d119db9b483878b941'
             '726022284725e2e971a17b9f900b90ae993ee70127fca2f6adb89e2f7e0a3610')
 noextract=("$_deb") # Avoid unpacking the deb itself; package() streams data.tar.xz.
 
@@ -68,13 +73,13 @@ package() {
   # changing it would orphan existing profiles and desktop/window associations.
   sed -e "1s|.*|#!/usr/lib/${_electron}/electron|" \
       -e 's|code-oss|cursor|g' -e 's|code.mjs|grok-build.mjs|g' \
-    "${srcdir}/code/code.mjs" | install -Dm644 /dev/stdin "${pkgdir}/${_app}/grok-build.mjs"
+    "${srcdir}/code.mjs" | install -Dm644 /dev/stdin "${pkgdir}/${_app}/grok-build.mjs"
 
   sed -e 's|code-flags|cursor-flags|' \
       -e "s|/usr/lib/code|/${_app}|" \
       -e "s|/usr/lib/code/code.mjs|/${_app}/grok-build.mjs|" \
       -e "s|name=electron|name=${_electron}|" \
-    "${srcdir}/code/code.sh" | install -Dm755 /dev/stdin "${pkgdir}/usr/share/cursor/grokbuild"
+    "${srcdir}/code.sh" | install -Dm755 /dev/stdin "${pkgdir}/usr/share/cursor/grokbuild"
 
   # The deb's desktop entries and its /usr/share/cursor/cursor symlink both
   # point at /usr/share/cursor/grokbuild. Upstream that is the Electron binary,
