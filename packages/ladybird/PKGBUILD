@@ -1,0 +1,70 @@
+# Maintainer: Kavin <20838718+FireMasterK@users.noreply.github.com>
+# Based on the AUR ladybird-bin package.
+
+pkgname=ladybird
+pkgver=2026.49.2
+pkgrel=1
+pkgdesc='Truly independent web browser (alpha release)'
+arch=('x86_64')
+url='https://ladybird.org'
+license=('BSD-2-Clause')
+# What the browser and its per-site helper processes link besides their own
+# bundled copies of ICU, dbus, idn2 and FFmpeg (in /opt/ladybird/lib): Qt 6,
+# and with it the EGL/X11 stack, plus Vulkan, PulseAudio and PipeWire for the
+# GPU, media, audio and camera processes.
+depends=(
+  gcc-libs
+  glib2
+  glibc
+  hicolor-icon-theme
+  libdrm
+  libglvnd
+  libpipewire
+  libpulse
+  libxcb
+  qt6-base
+  qt6-positioning
+  qt6-wayland
+  ttf-liberation
+  vulkan-icd-loader
+  wayland
+  xcb-util-wm
+)
+optdepends=(
+  'ffmpeg: additional media codecs'
+  'xdg-desktop-portal: file pickers and desktop integration'
+)
+provides=('ladybird-bin')
+conflicts=('ladybird-bin')
+options=('!strip' '!debug')
+
+# Debian revision of the package, which also names the Ubuntu release it was
+# built for. It is part of the .deb's file name, so the updater tracks it next
+# to pkgver instead of deriving it.
+_debrel=1~ubuntu26.04
+
+_deb="ladybird_${pkgver}-${_debrel}_amd64.deb"
+source=(
+  "${_deb}::https://apt.ladybird.org/pool/main/l/ladybird/${_deb}"
+  "LICENSE-${pkgver}::https://raw.githubusercontent.com/LadybirdBrowser/ladybird/${pkgver}/LICENSE"
+)
+sha256sums=('ff6e2a4f9a913e445a7f5d52e7167958c085eebedd5c6c15865225906a368538'
+            '275f18944ac7ba41acabbb468387c1c9e8e2f81f7d49e6442dafe37c25ffeea7')
+noextract=("$_deb") # package() streams data.tar.* out of the deb itself.
+
+package() {
+  bsdtar -xOf "$_deb" 'data.tar.*' | bsdtar -C "$pkgdir" -xf -
+
+  # Upstream's Linux packages say how they were installed and which release
+  # they were built for in these two files, and the browser reports both (and,
+  # for a native package, checks the matching repository for updates). The deb
+  # claims DEB/ubuntu, which would point at apt; this build is an Arch package.
+  install -Dm644 /dev/stdin "$pkgdir/opt/ladybird/share/Lagom/package-format" <<'EOF'
+pacman
+EOF
+  install -Dm644 /dev/stdin "$pkgdir/opt/ladybird/share/Lagom/package-target" <<'EOF'
+ID=arch
+EOF
+
+  install -Dm644 "LICENSE-${pkgver}" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

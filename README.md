@@ -446,36 +446,3 @@ Unsigned is the default because it requires no secrets. To sign the database:
 
 Packages themselves are not signed by `makepkg`; sign them too (or use
 `repo-add` with `.sig` files present) before switching to `Required`.
-
-## Troubleshooting
-
-| Symptom | Cause / fix |
-| --- | --- |
-| `grok-bot: no linux-x64 download link found` | `x.ai/bot` changed its JS chunk layout. Open the page, find the `grok-bot-<hash>` link, and update the regex in `packages/grok-bot/update.sh`. |
-| `grok-build: deb URL layout changed` | Grok Build changed its download URL scheme. Update `expected` in `packages/grok-build/update.sh` and the `source=` line in its PKGBUILD. |
-| `grok-build: could not read the bundled Electron version` | Grok Build stopped embedding an `Electron/` version string in the launcher, or `usr/share/cursor/cursor` points at a binary outside `usr/share/cursor/` (the updater follows a relative symlink; 3.33 made it `-> grokbuild`). Update `deb_electron_version` in `packages/grok-build/update.sh`, and set `_electron` by hand if the release is urgent. |
-| `valgrind-codspeed: unexpected latest release URL` | The fork changed its tag scheme (`<valgrind>-0codspeed<N>`). Update the regex in `packages/valgrind-codspeed/update.sh`. |
-| `valgrind-codspeed: failed to read the Capstone submodule pin` | GitHub API rate limit, or the fork stopped vendoring Capstone. Set `GITHUB_TOKEN` locally, or point `_capstone` at the right commit by hand. |
-| `termius: termius-app is not in the apt Packages index` | Termius renamed the package in `deb.termius.com`, or the `squeeze` suite moved. Check the `Packages` index and update `update.sh` and the pool URL in the PKGBUILD. |
-| `termius` smoke test opens no window | The app refuses to start when `$SHELL` is unset, which is the case in the smoke container. Its `smoke.conf` sets `SHELL` for the test; do not remove it. |
-| `gitcomet: deb asset is missing from release v...` | Upstream changed the Debian packaging revision in the deb filename. Update the `-1` in `packages/gitcomet/update.sh` and the `_deb` line in its PKGBUILD. |
-| `valgrind: Fatal error at startup: a function redirection ... cannot be set up` | `ld.so` in the running container has no debuginfo. Set `DEBUGINFOD_URLS=https://debuginfod.archlinux.org`; this happens with distro `valgrind` too. |
-| `404` from pacman | The bucket, prefix or `Server` URL is wrong, or the first publish never ran. Check `S3_PREFIX` matches the `Server` path. |
-| pacman sees an old package list | The CDN is serving a cached db. Set `CLOUDFRONT_DISTRIBUTION_ID` so publishes invalidate it, or purge `/arch-repo.db` manually. |
-| `403`/`SignatureDoesNotMatch` on upload | Wrong keys, wrong `S3_REGION` for the signing endpoint, or the key lacks `PutObject`/`ListBucket` on the bucket. |
-| Upload fails with a checksum error | The store does not accept AWS CLI v2's default CRC32 headers. The publisher sets `AWS_REQUEST_CHECKSUM_CALCULATION=when_required`; keep it if you run the CLI by hand. |
-| `aws: error: invalid endpoint` / DNS-style bucket errors | Endpoint uses path-style addressing. Keep `S3_ADDRESSING_STYLE=path` for MEGA S4 and MinIO. |
-| Build fails in `updpkgsums` | Upstream URL is dead or rate-limited. The previous version stays in the bucket, so clients are unaffected. |
-| `error: failed to push` | Branch protection on `main`. Allow GitHub Actions to bypass it, or publish from an unprotected branch. |
-| Smoke test times out with `no Wayland window appeared` | The app needs longer to show its window (raise `SMOKE_TIMEOUT`) or upstream renamed the window/app id (update `SMOKE_WINDOW_PATTERN`). Check `scene-graph.txt` in the logs. |
-| Smoke test fails with `renderer page appeared` / `no renderer page` | The wrapper launched but the UI never rendered. Compare `chrome.log` with the previous release; this usually means a missing runtime dependency or a broken asar/wrapper patch. |
-| Smoke test fails on `failed to install` | A runtime dependency is missing from `depends=`, or the package name changed upstream. The pacman error is in `pacman-install.log`. |
-| Source package rebuilt for no obvious reason | Its check failed against the current Arch packages and passed after a rebuild — usually a library or toolchain update. `REBUILD=fixed` in `smoke-logs/<package>/retry/summary.txt` confirms it; the rebuilt package (higher `pkgrel`) is what got published. |
-| Source package shows `runtime dependencies changed` and passes | The published build still works on the new libraries. Nothing is rebuilt, the dependency set is recorded in `packages/<name>/smoke-verified.txt` so it is not re-checked again, and the next publish refreshes `packages/<name>/build-env.txt` and `link-env.txt`. |
-| A package re-checks on every run for the same library | Its `link-env.txt` is missing, so drift falls back to the declared closure and keeps seeing packages the binary never loads. The next publish writes it; `scripts/link-audit.sh` shows what the binary actually links. |
-| Smoke job skipped with `could not fetch the published build` | The smoke job could not read the repository. Set `S3_PUBLIC_BASE_URL`, or keep `S3_BUCKET` plus the `AWS_*` secrets set (the workflow passes the publisher's settings). The reason is logged as a warning just above the skip. |
-| `no build baseline recorded yet` | The package has not been published since `build-env.txt` tracking was added. The next successful publish writes it. |
-| `REBUILD=failed` in a summary | The rebuild itself broke (upstream source gone, checksum change). The attached logs are from the failing original build. |
-| `REBUILD=ineffective` in `retry/summary.txt` | The package was rebuilt against current Arch packages and still fails. The issue logs are from the retest, so they reflect the newest build. |
-| Smoke job opens issues but the app works for you | The CI container has no GPU, D-Bus session or desktop portal. Only pass `SMOKE_*` settings that tolerate that; existing packages already pass `--disable-gpu` as a test-only workaround. |
-| A deleted package is still in the repository | The plan reconciles published names against `packages/` on every run and logs `published but has no package directory`; look for that or for `removing from the database` in the publish log. If the bucket cannot be read, reconciliation is skipped and no removal is scheduled. |

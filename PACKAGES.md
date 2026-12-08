@@ -17,3 +17,4 @@
 | [`gaze`](packages/gaze/) | [Gaze](https://github.com/GunduLabs/gaze) Arch package | GitHub `releases/latest` |
 | [`gaze-gui`](packages/gaze-gui/) | [Gaze](https://github.com/GunduLabs/gaze) Arch package | GitHub `releases/latest` |
 | [`gaze-gnome-extension`](packages/gaze-gnome-extension/) | [Gaze](https://github.com/GunduLabs/gaze) Arch package | GitHub `releases/latest` |
+| [`ladybird`](packages/ladybird/) | [Ladybird](https://ladybird.org) `.deb` | Ladybird's apt repository `Packages` index |
