@@ -1,7 +1,7 @@
 # Maintainer: Kavin <20838718+FireMasterK@users.noreply.github.com>
 # Based on the AUR cursor-bin package.
 
-pkgname=cursor
+pkgname=grok-build
 pkgver=3.33.34
 pkgrel=1
 pkgdesc='AI-first coding environment'
@@ -19,8 +19,12 @@ depends=(
   hicolor-icon-theme
   libxkbfile
 )
-provides=('cursor-bin')
-conflicts=('cursor-bin')
+# Upstream rebranded Cursor as Grok Build but kept the old name for the deb, the
+# desktop entries and the on-disk paths, so the previous package names are kept
+# as aliases and pacman replaces them on upgrade.
+provides=('cursor' 'cursor-bin')
+conflicts=('cursor' 'cursor-bin')
+replaces=('cursor')
 makedepends=('git') # fetches the code packaging repo tracked below
 options=(!strip !debug) # Do not break the VSCode extension host.
 
@@ -59,16 +63,27 @@ package() {
   install -Dm755 "${srcdir}/rg.sh" "${_app}/node_modules/@vscode/ripgrep/bin/rg"
   ln -sf /usr/bin/xdg-open "${_app}/node_modules/open/xdg-open"
 
+  # Keep the internal application name `cursor`: upstream's product.json,
+  # desktop entries, profile directory and WM class all still use it, and
+  # changing it would orphan existing profiles and desktop/window associations.
   sed -e "1s|.*|#!/usr/lib/${_electron}/electron|" \
-      -e 's|code-oss|cursor|g' -e 's|code.mjs|cursor.mjs|g' \
-    "${srcdir}/code/code.mjs" | install -Dm644 /dev/stdin "${pkgdir}/${_app}/cursor.mjs"
+      -e 's|code-oss|cursor|g' -e 's|code.mjs|grok-build.mjs|g' \
+    "${srcdir}/code/code.mjs" | install -Dm644 /dev/stdin "${pkgdir}/${_app}/grok-build.mjs"
 
   sed -e 's|code-flags|cursor-flags|' \
       -e "s|/usr/lib/code|/${_app}|" \
-      -e "s|/usr/lib/code/code.mjs|/${_app}/cursor.mjs|" \
+      -e "s|/usr/lib/code/code.mjs|/${_app}/grok-build.mjs|" \
       -e "s|name=electron|name=${_electron}|" \
-    "${srcdir}/code/code.sh" | install -Dm755 /dev/stdin "${pkgdir}/usr/share/cursor/cursor"
+    "${srcdir}/code/code.sh" | install -Dm755 /dev/stdin "${pkgdir}/usr/share/cursor/grokbuild"
+
+  # The deb's desktop entries and its /usr/share/cursor/cursor symlink both
+  # point at /usr/share/cursor/grokbuild. Upstream that is the Electron binary,
+  # which is excluded above in favour of the system Electron, so the launcher
+  # installed in its place has to hold the same path.
+  ln -sf grokbuild "$pkgdir/usr/share/cursor/cursor"
 
   install -d "$pkgdir/usr/bin"
-  ln -sf /usr/share/cursor/cursor "$pkgdir/usr/bin/cursor"
+  ln -sf /usr/share/cursor/grokbuild "$pkgdir/usr/bin/grok-build"
+  # Keep the old command working for scripts that still call `cursor`.
+  ln -sf /usr/share/cursor/grokbuild "$pkgdir/usr/bin/cursor"
 }

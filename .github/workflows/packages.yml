@@ -273,7 +273,7 @@ jobs:
 
       # Compiling Valgrind dominates a run; ccache turns an unchanged compile
       # into a cache hit even after the container was rebuilt. Binary repacks
-      # (cursor, grok-bot, codspeed) have no build() and skip this.
+      # (grok-build, grok-bot, codspeed) have no build() and skip this.
       - name: Restore ccache
         if: contains(fromJSON(needs.plan.outputs.source_matrix), matrix.package)
         uses: actions/cache@v6
@@ -283,7 +283,7 @@ jobs:
           restore-keys: |
             ccache-${{ matrix.package }}-
 
-      # Cursor's deb alone is ~225 MiB. updpkgsums and makepkg reuse files in
+      # Grok Build's deb alone is ~225 MiB. updpkgsums and makepkg reuse files in
       # SRCDEST, so a same-version rebuild (push, force, smoke retry) does not
       # download them again. Keyed by version: a new upstream release must not
       # restore the old release's sources just to delete them again.

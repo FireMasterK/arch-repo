@@ -13,7 +13,7 @@
 # republishing one picks up a fix.
 #
 # A binary repack is rebuilt only when the push changes what it downloads -
-# pkgver, pkgrel or a `_`-prefixed helper such as cursor's `_commit` - or when
+# pkgver, pkgrel or a `_`-prefixed helper such as grok-build's `_commit` - or when
 # the package is new. A comment or metadata edit is skipped, because rebuilding
 # it would re-pack the same upstream artifact: a large download and a duplicate
 # package. Its versions otherwise come from its updater alone.
@@ -71,7 +71,7 @@ skip=false
 # pkg_identity <rev> <package>
 # Prints the PKGBUILD lines that decide which upstream artifact the package
 # pulls in: pkgver, pkgrel and the updater-maintained `_`-prefixed helpers
-# (cursor's `_commit`, termius' `_deb`, ...). Comparing them across two
+# (grok-build's `_commit`, termius' `_deb`, ...). Comparing them across two
 # revisions separates a "ship this version" push from a comment-only edit
 # without evaluating the PKGBUILD.
 pkg_identity() {

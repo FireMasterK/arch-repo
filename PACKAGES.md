@@ -2,7 +2,7 @@
 
 | Package | Upstream | Version source |
 | --- | --- | --- |
-| [`cursor`](packages/cursor/) | [Cursor](https://cursor.com) `.deb` | `cursor.com/api/download` |
+| [`grok-build`](packages/grok-build/) | [Grok Build](https://cursor.com) `.deb` | `cursor.com/api/download` |
 | [`grok-bot`](packages/grok-bot/) | [Grok Bot](https://x.ai/bot) `.deb` | hashed download link on `x.ai/bot` |
 | [`termius`](packages/termius/) | [Termius](https://termius.com) `.deb` | Termius' apt repository `Packages` index |
 | [`gitcomet`](packages/gitcomet/) | [GitComet](https://gitcomet.dev/) `.deb` | GitHub `releases/latest` |

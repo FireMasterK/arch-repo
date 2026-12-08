@@ -9,7 +9,7 @@ arch=('x86_64')
 url='https://www.termius.com/'
 license=('LicenseRef-Termius' 'MIT' 'BSD-3-Clause')
 # Termius bundles its own Electron and helper libraries in /opt/Termius, so no
-# electronNN dependency is needed (cursor depends on Arch's Electron instead).
+# electronNN dependency is needed.
 depends=(
   alsa-lib
   at-spi2-core

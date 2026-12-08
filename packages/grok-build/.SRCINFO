@@ -1,4 +1,4 @@
-pkgbase = cursor
+pkgbase = grok-build
 	pkgdesc = AI-first coding environment
 	pkgver = 3.33.34
 	pkgrel = 1
@@ -13,8 +13,11 @@ pkgbase = cursor
 	depends = gcc-libs
 	depends = hicolor-icon-theme
 	depends = libxkbfile
+	provides = cursor
 	provides = cursor-bin
+	conflicts = cursor
 	conflicts = cursor-bin
+	replaces = cursor
 	noextract = cursor_3.33.34_amd64.deb
 	options = !strip
 	options = !debug
@@ -25,4 +28,4 @@ pkgbase = cursor
 	sha256sums = SKIP
 	sha256sums = 726022284725e2e971a17b9f900b90ae993ee70127fca2f6adb89e2f7e0a3610
 
-pkgname = cursor
+pkgname = grok-build

@@ -186,7 +186,7 @@ run_wayland_smoke() {
       break
     fi
 
-    # The launcher may fork (Cursor's CLI does), so allow a short grace period
+    # The launcher may fork (Grok Build's CLI does), so allow a short grace period
     # before treating a missing process as a crash.
     if ((SECONDS - started > 10)) && ! app_alive; then
       reason='process exited before opening a window; see app.log'

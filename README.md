@@ -76,7 +76,7 @@ keep adding multi-hundred-megabyte cache entries.
 
 `scripts/prune-srcdest.sh` runs after every build and deletes downloads that the
 version just built does not reference, in case a cache outlives the sources it
-was created for (Cursor's deb alone is ~225 MiB). ccache evicts its own entries
+was created for (Grok Build's deb alone is ~225 MiB). ccache evicts its own entries
 above `CCACHE_MAXSIZE`, and `smoke` only restores it (restore-only, never saves)
 for a possible retry rebuild.
 
@@ -344,7 +344,7 @@ Run the same checks locally against `out/` (or any directory with
 
 ```bash
 ./scripts/local-smoke.sh                 # every package with a built artifact
-./scripts/local-smoke.sh cursor          # one package
+./scripts/local-smoke.sh grok-build      # one package
 LOG_DIR=/tmp/logs ./scripts/local-smoke.sh grok-bot
 ./scripts/dep-drift.sh valgrind-codspeed # did its runtime dependencies move?
 ./scripts/link-audit.sh lightning-matrix # what does it actually link to?
@@ -384,7 +384,7 @@ Requires Docker and an `archlinux:base-devel` image (pulled automatically):
 
 ```bash
 ./scripts/local-build.sh                 # build every package
-./scripts/local-build.sh cursor          # build one package
+./scripts/local-build.sh grok-build      # build one package
 FORCE=true ./scripts/local-build.sh      # bump pkgrel and rebuild
 ./scripts/local-publish.sh               # repo-add dry run, no GitHub calls
 ```
@@ -398,7 +398,7 @@ Local builds share CI's compiler cache in `.ccache/` (gitignored, capped at
 `.srcdest/`.
 
 To test only the version checks on the host (needs `bash`, `curl`, `jq`, and
-`bsdtar` or `ar` plus `tar` for Cursor's deb inspection):
+`bsdtar` or `ar` plus `tar` for Grok Build's deb inspection):
 
 ```bash
 ./scripts/plan-updates.sh
@@ -452,8 +452,8 @@ Packages themselves are not signed by `makepkg`; sign them too (or use
 | Symptom | Cause / fix |
 | --- | --- |
 | `grok-bot: no linux-x64 download link found` | `x.ai/bot` changed its JS chunk layout. Open the page, find the `grok-bot-<hash>` link, and update the regex in `packages/grok-bot/update.sh`. |
-| `cursor: deb URL layout changed` | Cursor changed its download URL scheme. Update `expected` in `packages/cursor/update.sh` and the `source=` line in its PKGBUILD. |
-| `cursor: could not read the bundled Electron version` | Cursor stopped embedding an `Electron/` version string in the launcher, or `usr/share/cursor/cursor` points at a binary outside `usr/share/cursor/` (the updater follows a relative symlink; 3.33 made it `-> grokbuild`). Update `deb_electron_version` in `packages/cursor/update.sh`, and set `_electron` by hand if the release is urgent. |
+| `grok-build: deb URL layout changed` | Grok Build changed its download URL scheme. Update `expected` in `packages/grok-build/update.sh` and the `source=` line in its PKGBUILD. |
+| `grok-build: could not read the bundled Electron version` | Grok Build stopped embedding an `Electron/` version string in the launcher, or `usr/share/cursor/cursor` points at a binary outside `usr/share/cursor/` (the updater follows a relative symlink; 3.33 made it `-> grokbuild`). Update `deb_electron_version` in `packages/grok-build/update.sh`, and set `_electron` by hand if the release is urgent. |
 | `valgrind-codspeed: unexpected latest release URL` | The fork changed its tag scheme (`<valgrind>-0codspeed<N>`). Update the regex in `packages/valgrind-codspeed/update.sh`. |
 | `valgrind-codspeed: failed to read the Capstone submodule pin` | GitHub API rate limit, or the fork stopped vendoring Capstone. Set `GITHUB_TOKEN` locally, or point `_capstone` at the right commit by hand. |
 | `termius: termius-app is not in the apt Packages index` | Termius renamed the package in `deb.termius.com`, or the `squeeze` suite moved. Check the `Packages` index and update `update.sh` and the pool URL in the PKGBUILD. |
