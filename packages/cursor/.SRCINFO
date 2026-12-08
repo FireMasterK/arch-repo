@@ -1,6 +1,6 @@
 pkgbase = cursor
 	pkgdesc = AI-first coding environment
-	pkgver = 3.33.23
+	pkgver = 3.33.34
 	pkgrel = 1
 	url = https://www.cursor.com
 	arch = x86_64
@@ -15,13 +15,13 @@ pkgbase = cursor
 	depends = libxkbfile
 	provides = cursor-bin
 	conflicts = cursor-bin
-	noextract = cursor_3.33.23_amd64.deb
+	noextract = cursor_3.33.34_amd64.deb
 	options = !strip
 	options = !debug
-	source = https://downloads.cursor.com/production/2e11a4762cfadb754c867325465bb36973a214ed/linux/x64/deb/amd64/deb/cursor_3.33.23_amd64.deb
+	source = https://downloads.cursor.com/production/da7d658efea8dca5259143d66fbb2bbf4d289fc2/linux/x64/deb/amd64/deb/cursor_3.33.34_amd64.deb
 	source = git+https://gitlab.archlinux.org/archlinux/packaging/packages/code.git#branch=main
 	source = rg.sh
-	sha256sums = a749006ac3349fba0f3563412e746d63cfc45ed503b7e7ee57a3b74e2cdfbd80
+	sha256sums = bea99f4d976e602e57b317b25bd17b3f9611480fce67b6fd241e17ff85f08328
 	sha256sums = SKIP
 	sha256sums = 726022284725e2e971a17b9f900b90ae993ee70127fca2f6adb89e2f7e0a3610
 
