@@ -2,8 +2,8 @@
 # Based on the AUR cursor-bin package.
 
 pkgname=grok-build
-pkgver=3.33.34
-pkgrel=2
+pkgver=3.33.36
+pkgrel=1
 pkgdesc='AI-first coding environment'
 arch=('x86_64')
 url='https://www.cursor.com'
@@ -28,7 +28,7 @@ replaces=('cursor')
 options=(!strip !debug) # Do not break the VSCode extension host.
 
 # Updated by update.sh from cursor.com/api/download.
-_commit=da7d658efea8dca5259143d66fbb2bbf4d289fc2
+_commit=a30db9d96d5f070c0e3e17e77740fc4f2528e0a4
 _deb="cursor_${pkgver}_amd64.deb"
 
 source=(
@@ -47,7 +47,7 @@ source=(
   code.mjs
   rg.sh
 )
-sha256sums=('bea99f4d976e602e57b317b25bd17b3f9611480fce67b6fd241e17ff85f08328'
+sha256sums=('35d840757f1fef2a381b5db26109952a9f301087f11b7348c7bdb80089ac0c85'
             '5da1525b5fe804b9192c05e1cbf8d751d852e3717fb2787c7ffe98fd5d93e8c1'
             '1ffe389c5caeb1b022cd5ee8616cab62fba168c5efba88d119db9b483878b941'
             '726022284725e2e971a17b9f900b90ae993ee70127fca2f6adb89e2f7e0a3610')
