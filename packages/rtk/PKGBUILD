@@ -1,5 +1,12 @@
 # Maintainer: Kavin <20838718+FireMasterK@users.noreply.github.com>
-# Based on the AUR rtk-bin package.
+# Source build of rtk, the CLI proxy that filters command output before an LLM
+# reads it. The release tarball is a prebuilt static musl binary; this package
+# compiles the same crate for x86-64-v3 with LTO, PGO and BOLT (see
+# profile.conf) and links it against the system glibc.
+#
+# rtk is a workspace of four crates: `rtk` (Apache-2.0), `text`, `engine`
+# (BUSL-1.1, the compression core the CLI links) and `plugin`. The daemon in
+# proxy/ is deliberately not a member and is not built here.
 
 pkgname=rtk
 pkgver=1.3.0
@@ -7,21 +14,121 @@ pkgrel=2
 pkgdesc='CLI proxy that reduces LLM token consumption by 60-90% on common dev commands'
 arch=('x86_64')
 url='https://github.com/rtk-ai/rtk'
-# The release tarball is the static musl build, but it also carries a separate
-# licence for the filtering engine it embeds.
+# The CLI is Apache-2.0; it links the BUSL-1.1 compression engine, whose licence
+# ships alongside as LICENSE-ENGINE.
 license=('Apache-2.0' 'BUSL-1.1')
-depends=()
+depends=('gcc-libs' 'glibc')
+makedepends=('cargo' 'clang' 'gcc' 'llvm' 'mold' 'rust')
 conflicts=('rtk-bin')
-options=('!strip' '!debug')
+options=('!debug' '!lto')
 
-# Updated by update.sh from GitHub releases.
-source=("rtk-x86_64-${pkgver}.tar.gz::${url}/releases/download/v${pkgver}/rtk-x86_64-unknown-linux-musl.tar.gz")
-sha256sums=('cdef84131115926a1a9c42aa4ec24cdadfac430d757f90424d3c07876aa83163')
+# Optional PGO + BOLT build. scripts/build-package.sh exports PROFILE_LIB and
+# PROFILE_ENABLE when it runs a profiled build; a plain makepkg never sources
+# these files and produces exactly the package it did before.
+_profile_conf=${startdir:-$(dirname -- "${BASH_SOURCE[0]}")}/profile.conf
+if [[ -r ${PROFILE_LIB:-} ]]; then
+  # shellcheck source=../../scripts/profile.sh
+  source "$PROFILE_LIB"
+  [[ -r $_profile_conf ]] && source "$_profile_conf"
+fi
+if declare -F profile_defaults >/dev/null; then
+  profile_defaults
+fi
+
+# CachyOS' compiler flags, pinned to the x86-64-v3 baseline instead of
+# -march=native so the package stays portable, and linked with mold. Cargo owns
+# the final link, so these are rustc flags rather than CFLAGS.
+_rustflags=(
+  -C target-cpu=x86-64-v3
+  -C link-arg=-fuse-ld=mold
+  -C link-arg=-Wl,--as-needed
+)
+
+_upstream="${pkgname}-${pkgver}"
+
+source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz")
+sha256sums=('7274c2ba24075b7271c35e959027af6cb9ed36aecaf1ef6adba7ffdae5fe2f91')
+
+# The CLI links the BUSL-1.1 engine, so the default feature set is kept; the
+# Apache-2.0 edition (`--no-default-features`) is a separate package upstream.
+#
+# _cargo_build <plain|generate|use>
+_cargo_build() {
+  local stage=$1
+  local rustflags="${_rustflags[*]}"
+  if [[ $stage != plain ]] && declare -F profile_rustflags >/dev/null; then
+    rustflags+=" $(profile_rustflags "$stage")"
+  fi
+  # Upstream's release profile sets `strip = true`, which hides the names BOLT
+  # needs and makes mold reject --emit-relocs. makepkg strips the package
+  # afterwards anyway.
+  CARGO_PROFILE_RELEASE_STRIP=false \
+    RUSTFLAGS="$rustflags" cargo build --release --locked -p rtk
+
+  # BOLT's instrumentation needs relocation entries for every function it
+  # rewrites, and only the final link has to keep them: in RUSTFLAGS the flag
+  # also reaches the build script cargo compiles and runs mid-build. The binary
+  # is linked position-dependent for the same reason as in packages/bald: a PIE
+  # leaves the loader to patch its pointer data at every start, and llvm-bolt's
+  # instrumented PIE output does not survive the relocation. The generate stage
+  # is trained, not shipped, so it is linked once and left alone.
+  if declare -F profile_bolt_enabled >/dev/null && profile_bolt_enabled &&
+    [[ $stage != generate ]]; then
+    CARGO_PROFILE_RELEASE_STRIP=false RUSTFLAGS="$rustflags" \
+      cargo rustc --release --locked -p rtk --bin rtk -- \
+      -C link-arg=-Wl,--emit-relocs -C link-arg=-no-pie
+  fi
+}
+
+# _install_tree <destdir>
+# The training workload runs the installed binary, so the generate stage
+# installs it too.
+_install_tree() {
+  local dest=$1
+  install -Dm755 target/release/rtk "$dest/usr/bin/rtk"
+}
+
+build() {
+  cd "$_upstream"
+
+  if declare -F profile_pgo_enabled >/dev/null && profile_pgo_enabled; then
+    # makepkg keeps an extracted srcdir between builds, and cargo keys its cache
+    # on the RUSTFLAGS string: the contents of merged.profdata are not part of
+    # that key, so an artifact from an earlier build would be reused with a
+    # stale profile. A profiled build always starts from a clean target.
+    rm -rf target
+
+    profile_pgo_prepare
+    if _cargo_build generate && _install_tree "$PROFILE_ROOT" &&
+      profile_train pgo && profile_pgo_finish; then
+      if ! _cargo_build use; then
+        profile_warn 'PGO rebuild failed; falling back to a plain build'
+        profile_disable_pgo
+        _cargo_build plain
+      fi
+    else
+      profile_warn 'PGO training produced no usable profile; falling back to a plain build'
+      profile_disable_pgo
+      _cargo_build plain
+    fi
+  else
+    _cargo_build plain
+  fi
+}
 
 package() {
-  # rtk is built against musl and statically linked, so it needs no runtime
-  # dependency at all.
-  install -Dm755 rtk "$pkgdir/usr/bin/rtk"
+  cd "$_upstream"
+
+  _install_tree "$pkgdir"
+
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
-  install -Dm644 LICENSE-ENGINE "$pkgdir/usr/share/licenses/$pkgname/LICENSE-ENGINE"
+  install -Dm644 engine/LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE-ENGINE"
+  install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+
+  # BOLT runs on the installed binary (still unstripped here) so the package
+  # ships the reordered code. A build whose training produced no data is left
+  # as built.
+  if declare -F profile_bolt_enabled >/dev/null && profile_bolt_enabled; then
+    profile_bolt_apply "$pkgdir" usr/bin/rtk
+  fi
 }

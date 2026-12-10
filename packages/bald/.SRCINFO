@@ -1,0 +1,23 @@
+pkgbase = bald
+	pkgdesc = Fast incremental linker for ELF, Mach-O, PE/COFF and WebAssembly
+	pkgver = 1.0.1
+	pkgrel = 1
+	url = https://github.com/kevinheavey/bald
+	arch = x86_64
+	license = MIT
+	makedepends = cargo
+	makedepends = clang
+	makedepends = gcc
+	makedepends = lld
+	makedepends = llvm
+	makedepends = rust
+	depends = gcc-libs
+	depends = glibc
+	options = !debug
+	options = !lto
+	source = bald-1.0.1.tar.gz::https://github.com/kevinheavey/bald/archive/refs/tags/v1.0.1.tar.gz
+	source = bald-sframe-v3.patch
+	sha256sums = 54522657483a15ef100ad287c67136ca72e3f3b4019e3395ca8477d8f98a0ba4
+	sha256sums = fc12249a12880738801fc315038282330768f571d73bcc87de13fbdb12519552
+
+pkgname = bald

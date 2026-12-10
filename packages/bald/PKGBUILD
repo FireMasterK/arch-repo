@@ -1,0 +1,155 @@
+# Maintainer: Kavin <20838718+FireMasterK@users.noreply.github.com>
+# Source build of Bald, the ELF/Mach-O/PE/WebAssembly linker. Upstream ships
+# prebuilt binaries through npm; this package compiles the same five binaries
+# for x86-64-v3 with LTO, PGO and BOLT (see profile.conf).
+
+pkgname=bald
+pkgver=1.0.1
+pkgrel=1
+pkgdesc='Fast incremental linker for ELF, Mach-O, PE/COFF and WebAssembly'
+arch=('x86_64')
+url='https://github.com/kevinheavey/bald'
+license=('MIT')
+depends=('gcc-libs' 'glibc')
+makedepends=('cargo' 'clang' 'gcc' 'lld' 'llvm' 'rust')
+# Arch's LTOFLAGS add -flto=auto to CFLAGS, which compiles the 20-line C shim
+# in crates/bald-x86-features into GCC bitcode; the Rust link then fails with
+# "undefined symbol: bald_cached_cpu_features". Rust does its own LTO through
+# the cargo profile, so makepkg's is switched off for this package.
+options=('!debug' '!lto')
+
+# Optional PGO + BOLT build. scripts/build-package.sh exports PROFILE_LIB and
+# PROFILE_ENABLE when it runs a profiled build; a plain makepkg never sources
+# these files and produces exactly the package it did before.
+_profile_conf=${startdir:-$(dirname -- "${BASH_SOURCE[0]}")}/profile.conf
+if [[ -r ${PROFILE_LIB:-} ]]; then
+  # shellcheck source=../../scripts/profile.sh
+  source "$PROFILE_LIB"
+  [[ -r $_profile_conf ]] && source "$_profile_conf"
+fi
+if declare -F profile_defaults >/dev/null; then
+  profile_defaults
+fi
+
+# The binaries the npm packages ship. `bald` detects the format; the four
+# frontends exist so a compiler can select one by name alone.
+_bins=(bald bald-elf bald-macho bald-pe bald-wasm)
+
+# CachyOS' compiler flags, pinned to the x86-64-v3 baseline instead of
+# -march=native so the package stays portable. Every binary here is Rust:
+# cargo owns the final link, so the flags are rustc's. The linker is left
+# alone: the workspace wires rustc to scripts/link-ordered.sh, which passes
+# LLD the hot-function order from crates/bald/symbol-order; forcing mold
+# replaces LLD and the script's --symbol-ordering-file is then unknown.
+_rustflags=(
+  -C target-cpu=x86-64-v3
+  -C link-arg=-Wl,--as-needed
+)
+
+_upstream="${pkgname}-${pkgver}"
+
+source=("${pkgname}-${pkgver}.tar.gz::https://github.com/kevinheavey/bald/archive/refs/tags/v${pkgver}.tar.gz"
+        'bald-sframe-v3.patch')
+sha256sums=('54522657483a15ef100ad287c67136ca72e3f3b4019e3395ca8477d8f98a0ba4'
+            'fc12249a12880738801fc315038282330768f571d73bcc87de13fbdb12519552')
+
+# gcc 16's startup objects carry an SFrame version 3 table, which 1.0.1 treats
+# as a fatal error, so every driver link on Arch fails before it starts. The
+# patch drops such a table instead of the link (see the patch header).
+prepare() {
+  cd "$_upstream"
+  patch -Np1 -i "${srcdir}/bald-sframe-v3.patch"
+}
+
+# The LTO adapter links against the shared LLVM SDK, so the build needs
+# llvm-config and a C++17 compiler even though the linker itself is Rust.
+export LLVM_CONFIG=/usr/bin/llvm-config
+export CXX=clang++
+
+# _cargo_build <plain|generate|use>
+_cargo_build() {
+  local stage=$1
+  local rustflags="${_rustflags[*]}"
+  local -a pkgs=()
+  local bin
+  if [[ $stage != plain ]] && declare -F profile_rustflags >/dev/null; then
+    rustflags+=" $(profile_rustflags "$stage")"
+  fi
+  for bin in "${_bins[@]}"; do
+    pkgs+=(-p "$bin")
+  done
+  RUSTFLAGS="$rustflags" cargo build --release --locked "${pkgs[@]}"
+
+  # BOLT's instrumentation needs relocation entries for every function it
+  # rewrites, and only the final link has to keep them. Asking for them on
+  # every rustc invocation would also relink the build scripts cargo compiles
+  # and runs mid-build, which is neither wanted nor free.
+  #
+  # The binaries are also linked position-dependent, the same way upstream
+  # links `bald` itself: a PIE leaves about 1.2 MB of pointer data for the
+  # loader to patch at every start, and llvm-bolt's instrumented PIE output
+  # crashed inside ld.so while relocating, which cost the ELF and wasm
+  # frontends their profiles. The objects stay PIC; only address binding
+  # moves to link time.
+  if declare -F profile_bolt_enabled >/dev/null && profile_bolt_enabled; then
+    for bin in "${_bins[@]}"; do
+      RUSTFLAGS="$rustflags" cargo rustc --release --locked \
+        -p "$bin" --bin "$bin" -- \
+        -C link-arg=-Wl,--emit-relocs -C link-arg=-no-pie
+    done
+  fi
+}
+
+# _install_tree <destdir>
+# The training workload links with the installed binaries, so the generate
+# stage installs the tree too.
+_install_tree() {
+  local dest=$1 bin
+  for bin in "${_bins[@]}"; do
+    install -Dm755 "target/release/$bin" "$dest/usr/bin/$bin"
+  done
+}
+
+build() {
+  cd "$_upstream"
+
+  if declare -F profile_pgo_enabled >/dev/null && profile_pgo_enabled; then
+    profile_pgo_prepare
+    if _cargo_build generate && _install_tree "$PROFILE_ROOT" &&
+      profile_train pgo && profile_pgo_finish; then
+      if ! _cargo_build use; then
+        profile_warn 'PGO rebuild failed; falling back to a plain build'
+        profile_disable_pgo
+        _cargo_build plain
+      fi
+    else
+      profile_warn 'PGO training produced no usable profile; falling back to a plain build'
+      profile_disable_pgo
+      _cargo_build plain
+    fi
+  else
+    _cargo_build plain
+  fi
+}
+
+package() {
+  cd "$_upstream"
+
+  _install_tree "$pkgdir"
+
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+  install -Dm644 clanker-docs/BENCHMARKS.md "$pkgdir/usr/share/doc/$pkgname/BENCHMARKS.md"
+
+  # BOLT runs on the installed binaries (still unstripped here) so the package
+  # ships the reordered code. A binary whose training produced no data is left
+  # as built.
+  if declare -F profile_bolt_enabled >/dev/null && profile_bolt_enabled; then
+    local -a rels=()
+    local bin
+    for bin in "${_bins[@]}"; do
+      rels+=("usr/bin/$bin")
+    done
+    profile_bolt_apply "$pkgdir" "${rels[@]}"
+  fi
+}

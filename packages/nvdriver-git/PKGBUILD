@@ -1,0 +1,98 @@
+# Maintainer: Kavin <20838718+FireMasterK@users.noreply.github.com>
+# DKMS package for nvdriver, a clean-room Rust replacement for NVIDIA's kernel
+# modules. The modules have to be built against the kernel that loads them: an
+# out-of-tree module compiled here would carry this container's vermagic and
+# refuse to load anywhere else, so the package ships the source tree and lets
+# DKMS build it on the machine that installs it (the dkms pacman hooks run
+# `dkms install` for every kernel that has headers).
+#
+# The repository keeps sources deterministic per pkgver. `_commit` pins the
+# exact revision, so the tarball a pkgver names never changes even though the
+# package follows upstream's master branch.
+
+pkgname=nvdriver-git
+pkgver=0.2.0.r1261.g81e28f5ae1
+pkgrel=1
+pkgdesc='Clean-room Rust NVIDIA kernel driver, DKMS-built (development snapshot)'
+arch=('x86_64')
+url='https://github.com/nvdriver/nvdriver'
+# Upstream's Rust code and C shims are MIT; a Linux kernel module is GPL-2.0.
+license=('MIT' 'GPL-2.0-only')
+# dkms pulls the kernel build chain it uses (gcc, clang, lld, llvm, make, kmod);
+# rustup provides the toolchain pinned by upstream's rust-toolchain.toml and
+# downloads it on first build. The module build also calls python3, and its
+# static checks need binutils (objdump, readelf, nm).
+depends=('dkms' 'rustup' 'python' 'binutils')
+optdepends=(
+  'nvidia-580xx-utils: userspace libraries (libcuda, NVML, nvidia-smi) this driver serves'
+  'linux-headers: build the modules for the stock linux kernel'
+)
+provides=('nvdriver' 'NVIDIA-MODULE')
+# Only the kernel-module packages conflict: nvidia-utils (the userspace half)
+# stays installed and talks to nvidia_rs through the stock char-major-195 names.
+conflicts=('nvdriver' 'NVIDIA-MODULE' 'nvidia' 'nvidia-dkms' 'nvidia-lts'
+  'nvidia-open' 'nvidia-open-dkms' 'nvidia-580xx-dkms')
+options=('!strip' '!debug')
+
+# Updated by update.sh; the tarball is resolved by commit, not by branch.
+_commit=81e28f5ae14d50028cb6675eef345a2e61ff1600
+
+_confdir=${startdir:-$(dirname -- "${BASH_SOURCE[0]}")}
+_upstream="nvdriver-$_commit"
+
+source=("$_upstream.tar.gz::https://github.com/nvdriver/nvdriver/archive/$_commit.tar.gz")
+sha256sums=('SKIP')
+
+# Nothing is compiled here: DKMS builds the modules on the machine that loads
+# them. The empty function is what marks this as a source package for
+# scripts/changed-packages.sh, so a push that edits the config files or the
+# dependencies rebuilds it instead of being skipped as a repack.
+build() {
+  :
+}
+
+package() {
+  cd "$_upstream"
+
+  local src="$pkgdir/usr/src/$pkgname-$pkgver"
+  install -d "$src"
+
+  # Only what `make modules` reads: the Makefiles and their helpers, the Rust
+  # crates and the C shims. reports/ is 400 MB of captured hardware evidence
+  # and analysis/ holds the reverse-engineering notes; neither is build input.
+  cp -a Makefile utils.mk version.mk rust-toolchain.toml Cargo.toml Cargo.lock \
+    LICENSE NOTICE.txt README.md src kernel-open tools abi licenses "$src"/
+
+  # tools/check_kernel_module.py writes its report here after a successful
+  # build; an empty directory keeps that path valid without shipping evidence.
+  install -d "$src/reports"
+
+  # DKMS requires PACKAGE_VERSION to match the /usr/src directory name, and the
+  # packaged version carries the pinned commit.
+  sed "s/@pkgver@/$pkgver/" "$_confdir/dkms.conf" >"$src/dkms.conf"
+
+  # Configuration upstream's install.sh writes to /etc; as package files they
+  # live under /usr so pacman removes them cleanly.
+  install -Dm644 "$_confdir/nvdriver.conf" \
+    "$pkgdir/usr/lib/modprobe.d/nvdriver.conf"
+  install -Dm644 "$_confdir/nvdriver.modules-load" \
+    "$pkgdir/usr/lib/modules-load.d/nvdriver.conf"
+  install -Dm644 "$_confdir/70-nvdriver.rules" \
+    "$pkgdir/usr/lib/udev/rules.d/70-nvdriver.rules"
+
+  # CUDA/NVML userspace opens /dev/nvidia*, which only the proprietary modules
+  # create. The helper binds nvdriver's real character devices over those names
+  # at boot, and the unit is enabled because a working driver is the point of
+  # installing the package.
+  install -Dm755 tools/bind_dev_nodes.sh \
+    "$pkgdir/usr/bin/nvdriver-bind-dev-nodes"
+  install -Dm644 "$_confdir/nvdriver-devnodes.service" \
+    "$pkgdir/usr/lib/systemd/system/nvdriver-devnodes.service"
+  install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
+  ln -s ../nvdriver-devnodes.service \
+    "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/nvdriver-devnodes.service"
+
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 NOTICE.txt "$pkgdir/usr/share/licenses/$pkgname/NOTICE"
+  cp -a licenses "$pkgdir/usr/share/licenses/$pkgname/licenses"
+}

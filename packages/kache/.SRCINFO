@@ -1,0 +1,19 @@
+pkgbase = kache
+	pkgdesc = Zero-copy, content-addressed build cache for Rust, C/C++ and CUDA
+	pkgver = 2.5.1
+	pkgrel = 1
+	url = https://github.com/kunobi-ninja/kache
+	arch = x86_64
+	license = Apache-2.0
+	makedepends = cargo
+	makedepends = clang
+	makedepends = llvm
+	makedepends = mold
+	makedepends = rust
+	depends = gcc-libs
+	depends = glibc
+	options = !debug
+	source = kache-2.5.1.tar.gz::https://github.com/kunobi-ninja/kache/archive/refs/tags/v2.5.1.tar.gz
+	sha256sums = fa718ce9d7cdd2cb4f4f56d1a90ebea8345edfd02ff7f276ab0a3242310d2c32
+
+pkgname = kache

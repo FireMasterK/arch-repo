@@ -1,0 +1,856 @@
+#!/usr/bin/env bash
+# Profile-guided optimisation (PGO) and BOLT helpers for PKGBUILDs.
+#
+# The build driver sources this file into the environment of a package build
+# (PROFILE_LIB). A PKGBUILD sources it and its profile.conf, then asks for
+# flags and training at the points where its build system needs them. This
+# file is meant to be sourced, never executed.
+#
+# Stages
+#   generate   build instrumented, install to $PROFILE_ROOT, run the training
+#              workload, keep the collected profile
+#   use        rebuild with -fprofile-use, with relocations kept for BOLT
+#   bolt       instrument the final binaries, run the same workload, rewrite
+#              the binaries with llvm-bolt
+#
+# Configuration (profile.conf, or the environment)
+#   PROFILE_MODE       off | pgo | bolt | pgo+bolt
+#   PROFILE_CC         gcc (default) or clang
+#   PROFILE_TRAIN      training script, relative to the package directory
+#   PROFILE_GUI        true to run GUI workloads under headless Weston
+#   PROFILE_GUI_SECONDS  seconds a GUI workload runs before it is asked to quit
+#   PROFILE_CMD_SECONDS  timeout for a single non-GUI training command
+#   PROFILE_TRAIN_TIMEOUT  overall timeout for the training script
+#   PROFILE_UI_WINDOW_WAIT  seconds to wait for a window to appear (X11)
+#   PROFILE_UI_KEY_DELAY  milliseconds between synthetic keystrokes (X11)
+#   PROFILE_UI_SCREEN  Xvfb geometry for interactive sessions
+#   PROFILE_BOLT_ARGS  extra llvm-bolt options for executables
+#   PROFILE_BOLT_SO_ARGS  extra llvm-bolt options for shared objects
+#
+# The build driver sets PROFILE_ENABLE. Without it this file stays inert, so a
+# plain `makepkg` or `makepkg --printsrcinfo` behaves exactly as before.
+
+profile_log() { printf '==> profile: %s\n' "$*" >&2; }
+profile_warn() { printf 'warning: profile: %s\n' "$*" >&2; }
+
+profile_defaults() {
+  if [[ ${PROFILE_ENABLE:-false} != true ]]; then
+    PROFILE_MODE=off
+  fi
+  : "${PROFILE_MODE:=off}"
+  : "${PROFILE_CC:=gcc}"
+  : "${PROFILE_TRAIN:=profile-train.sh}"
+  : "${PROFILE_GUI:=false}"
+  : "${PROFILE_GUI_SECONDS:=45}"
+  : "${PROFILE_CMD_SECONDS:=120}"
+  : "${PROFILE_TRAIN_TIMEOUT:=1200}"
+  : "${PROFILE_TIMEOUT:=120}"
+  : "${PROFILE_BOLT_SLEEP_TIME:=5}"
+  : "${PROFILE_UI_WINDOW_WAIT:=60}"
+  : "${PROFILE_UI_KEY_DELAY:=40}"
+  : "${PROFILE_UI_SCREEN:=1280x800}"
+  : "${PROFILE_UI_CLICK:=true}"
+  : "${PROFILE_UI_SETTLE:=2}"
+  : "${PROFILE_PGO_DISABLED:=false}"
+  PROFILE_LIB_DIR=${PROFILE_LIB_DIR:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)}
+  if ! declare -p PROFILE_BOLT_ARGS >/dev/null 2>&1; then
+    PROFILE_BOLT_ARGS=(
+      -reorder-blocks=ext-tsp
+      -reorder-functions=hfsort+
+      -split-functions
+      -split-all-cold
+      -split-eh
+      -icf=1
+      -use-gnu-stack
+      -plt=hot
+      -dyno-stats
+    )
+  fi
+  if ! declare -p PROFILE_BOLT_SO_ARGS >/dev/null 2>&1; then
+    PROFILE_BOLT_SO_ARGS=(
+      -reorder-blocks=ext-tsp
+      -reorder-functions=hfsort
+      -split-functions
+      -icf=1
+      -use-gnu-stack
+      -dyno-stats
+    )
+  fi
+}
+
+profile_enabled() { [[ ${PROFILE_MODE:-off} != off ]]; }
+profile_pgo_enabled() {
+  [[ ${PROFILE_MODE:-off} == pgo || ${PROFILE_MODE:-off} == pgo+bolt ]] &&
+    [[ ${PROFILE_PGO_DISABLED:-false} != true ]]
+}
+profile_bolt_enabled() {
+  [[ ${PROFILE_MODE:-off} == bolt || ${PROFILE_MODE:-off} == pgo+bolt ]]
+}
+profile_disable_pgo() { PROFILE_PGO_DISABLED=true; }
+
+# profile_prepare
+# Creates the profile workspace and builds the small helpers. Safe to call more
+# than once; the package build calls it from build() and again from package().
+profile_prepare() {
+  profile_defaults
+  profile_enabled || return 0
+  [[ ${_PROFILE_PREPARED:-false} == true ]] && return 0
+
+  : "${PROFILE_DIR:=${srcdir:?srcdir is required for profiling}/.profile}"
+  : "${PROFILE_ROOT:=$srcdir/profile-root}"
+  mkdir -p "$PROFILE_DIR/logs"
+  profile_build_term
+  if profile_bolt_enabled; then
+    profile_build_bolt_runtime
+  fi
+  _PROFILE_PREPARED=true
+  profile_log "mode=${PROFILE_MODE} cc=${PROFILE_CC} dir=${PROFILE_DIR}"
+}
+
+# profile_pgo_prepare
+# Starts a fresh PGO run: removes profiles from an earlier build of this tree.
+profile_pgo_prepare() {
+  profile_prepare
+  mkdir -p "$PROFILE_DIR"
+  # GCC's -fprofile-abs-path mirrors the absolute object path below the profile
+  # directory, so the counters are not all at the top level.
+  find "$PROFILE_DIR" \( -name '*.gcda' -o -name '*.gcov' \
+    -o -name '*.profraw' -o -name 'merged.profdata' \) -delete
+  : >"$PROFILE_DIR/stats.txt"
+}
+
+profile_build_term() {
+  [[ -x ${PROFILE_TERM_SO:-} ]] && return 0
+  PROFILE_TERM_SO=$PROFILE_DIR/profile-term.so
+  if ! command -v gcc >/dev/null; then
+    profile_warn 'gcc is missing; GUI training cannot flush profiles on SIGTERM'
+    return 1
+  fi
+  if ! gcc -shared -fPIC -O2 -o "$PROFILE_TERM_SO" \
+    "$PROFILE_LIB_DIR/profile-term.c" >>"$PROFILE_DIR/logs/helpers.log" 2>&1; then
+    profile_warn 'could not build the profile exit helper'
+    PROFILE_TERM_SO=''
+    return 1
+  fi
+}
+
+# profile_build_bolt_runtime
+# Arch builds LLVM with GCC, and its libbolt_rt_instr.a carries
+# R_X86_64_GOTPCRELX relocations that BOLT's JITLink rejects ("unsupported edge
+# kind RequestGOTAndTransformToPCRel32GOTLoadRelaxable"). The runtime is a
+# single self-contained C++ file; compiling it with clang produces relocations
+# BOLT understands. It is tiny, so build it per package build.
+profile_build_bolt_runtime() {
+  [[ -s ${PROFILE_BOLT_RUNTIME:-} ]] && return 0
+  PROFILE_BOLT_RUNTIME=$PROFILE_DIR/libbolt_rt_instr.a
+  local src=$PROFILE_LIB_DIR/bolt-runtime
+  if ! command -v clang++ >/dev/null || ! command -v ar >/dev/null; then
+    profile_warn 'clang is missing; BOLT needs it for the instrumentation runtime'
+    PROFILE_BOLT_RUNTIME=''
+    return 1
+  fi
+  if ! clang++ -std=c++17 -O2 -ffreestanding -fno-exceptions -fno-rtti \
+    -fno-stack-protector -fomit-frame-pointer -mno-sse -mgeneral-regs-only \
+    -fPIC -I"$src" -c "$src/instr.cpp" -o "$PROFILE_DIR/instr.o" \
+    >>"$PROFILE_DIR/logs/helpers.log" 2>&1; then
+    profile_warn 'could not compile the BOLT instrumentation runtime'
+    PROFILE_BOLT_RUNTIME=''
+    return 1
+  fi
+  ar rcs "$PROFILE_BOLT_RUNTIME" "$PROFILE_DIR/instr.o"
+  profile_log 'built the clang BOLT instrumentation runtime'
+}
+
+# profile_cflags <generate|use>
+# Prints the compiler flags for the requested PGO stage.
+profile_cflags() {
+  local stage=$1
+  if [[ ${PROFILE_CC:-gcc} == clang ]]; then
+    case $stage in
+    generate) printf '%s\n' "-fprofile-generate=$PROFILE_DIR" ;;
+    use) printf '%s\n' "-fprofile-instr-use=$PROFILE_DIR/merged.profdata -fno-reorder-blocks-and-partition -Wno-profile-instr-unprofiled -Wno-profile-instr-out-of-date" ;;
+    *) return 0 ;;
+    esac
+    return 0
+  fi
+  case $stage in
+    generate) printf '%s\n' "-fprofile-generate=$PROFILE_DIR -fprofile-abs-path -fprofile-update=atomic" ;;
+    use) printf '%s\n' "-fprofile-use=$PROFILE_DIR -fprofile-correction -fprofile-partial-training -fno-reorder-blocks-and-partition -Wno-missing-profile -Wno-coverage-mismatch" ;;
+    *) return 0 ;;
+  esac
+}
+
+# profile_rustflags <generate|use>
+# rustc's own PGO flags. Rust is compiled by LLVM, so the flags name an LLVM
+# profile: -Cprofile-generate writes .profraw through LLVM_PROFILE_FILE (which
+# profile_train exports) and -Cprofile-use reads the merged.profdata that
+# profile_pgo_finish produces. Cargo owns its own link step, so the profile
+# runtime is linked from these flags too; nothing goes into LDFLAGS.
+profile_rustflags() {
+  local stage=$1
+  case $stage in
+  generate) printf '%s\n' "-Cprofile-generate=$PROFILE_DIR" ;;
+  use) printf '%s\n' "-Cprofile-use=$PROFILE_DIR/merged.profdata" ;;
+  *) return 0 ;;
+  esac
+}
+
+# profile_ldflags <generate|use>
+# The profiling runtime has to be linked in both stages, and BOLT needs the
+# static relocations that --emit-relocs keeps.
+profile_ldflags() {
+  local stage=$1 out=''
+  if [[ ${PROFILE_CC:-gcc} == clang ]]; then
+    case $stage in
+    generate) out="-fprofile-generate=$PROFILE_DIR" ;;
+    use) out="-fprofile-instr-use=$PROFILE_DIR/merged.profdata -fno-reorder-blocks-and-partition" ;;
+    *) return 0 ;;
+    esac
+  else
+    case $stage in
+    generate) out="-fprofile-generate=$PROFILE_DIR -fprofile-abs-path -fprofile-update=atomic" ;;
+    use) out="-fprofile-use=$PROFILE_DIR -fprofile-correction -fprofile-partial-training -fno-reorder-blocks-and-partition" ;;
+    *) return 0 ;;
+    esac
+  fi
+  if profile_bolt_enabled; then
+    out+=" -Wl,--emit-relocs"
+  fi
+  printf '%s\n' "$out"
+}
+
+# profile_pgo_finish
+# Merges an LLVM profile and verifies that the training run produced something.
+# Both Clang's and rustc's instrumentation write .profraw, so one merge serves
+# a C/C++ package, a Rust one, and a tree that mixes them.
+profile_pgo_finish() {
+  local count size profdata
+  local -a raw gcda
+  mapfile -t raw < <(find "$PROFILE_DIR" -maxdepth 1 -name '*.profraw' -type f)
+  mapfile -t gcda < <(find "$PROFILE_DIR" -name '*.gcda' -type f)
+  if ((${#raw[@]} > 0)); then
+    if ! command -v llvm-profdata >/dev/null; then
+      profile_warn 'llvm-profdata is missing; cannot merge the LLVM profile'
+      return 1
+    fi
+    if ! llvm-profdata merge -o "$PROFILE_DIR/merged.profdata" "${raw[@]}" \
+      >>"$PROFILE_DIR/logs/profdata.log" 2>&1; then
+      profile_warn 'llvm-profdata merge failed'
+      return 1
+    fi
+    profdata=$PROFILE_DIR/merged.profdata
+    count=${#raw[@]}
+    size=$(du -cb "${raw[@]}" "$profdata" | tail -n 1 | cut -f1)
+  elif ((${#gcda[@]} == 0)); then
+    profile_warn 'training produced no profile files'
+    return 1
+  else
+    count=${#gcda[@]}
+    size=$(du -cb "${gcda[@]}" | tail -n 1 | cut -f1)
+  fi
+  profile_log "collected ${count} profile file(s), ${size} bytes"
+  {
+    printf 'PGO profiles: %s file(s), %s bytes\n' "$count" "$size"
+  } >>"$PROFILE_DIR/stats.txt"
+}
+
+# profile_train <pgo|bolt>
+# Runs the package's training script with the profile roots and timeouts set.
+profile_train() {
+  local stage=$1 rc=0
+  profile_prepare
+  local script=${PROFILE_TRAIN:-profile-train.sh}
+  [[ $script == /* ]] || script=${startdir:-$PWD}/$script
+  if [[ ! -r $script ]]; then
+    profile_warn "no training script at $script"
+    return 1
+  fi
+  export PROFILE_STAGE=$stage
+  export PROFILE_ENABLE PROFILE_MODE PROFILE_CC PROFILE_BOLT_SLEEP_TIME
+  export PROFILE_ROOT PROFILE_DIR PROFILE_DATA=$PROFILE_DIR PROFILE_LIB
+  export PROFILE_TERM_SO PROFILE_GUI PROFILE_GUI_SECONDS PROFILE_CMD_SECONDS
+  export LLVM_PROFILE_FILE="$PROFILE_DIR/%m_%p.profraw"
+  profile_log "training ($stage) with $(basename "$script")"
+  timeout --foreground --kill-after=15 "$PROFILE_TRAIN_TIMEOUT" \
+    bash "$script" >>"$PROFILE_DIR/logs/train-$stage.log" 2>&1 || rc=$?
+  if ((rc == 124 || rc == 137)); then
+    profile_warn "training timed out after ${PROFILE_TRAIN_TIMEOUT}s"
+  elif ((rc != 0)); then
+    profile_warn "training script exited $rc (best-effort)"
+  fi
+  # A training script is allowed to exit non-zero for a best-effort workload;
+  # what matters is whether profile data actually landed, and that is checked by
+  # profile_pgo_finish / the BOLT step below.
+  return 0
+}
+
+# profile_run_cmd <command...>
+# Runs one training command outside a compositor. The exit helper is preloaded
+# for both stages: PGO needs it so libgcov flushes, and BOLT's runtime writes
+# its .fdata from the DT_FINI hook. SIGTERM then becomes a clean exit(0).
+profile_run_cmd() {
+  local log
+  log=$PROFILE_DIR/logs/cmd-$(date +%s%N).log
+  local -a pre=()
+  if [[ -n ${PROFILE_TERM_SO:-} ]]; then
+    pre=(env "LD_PRELOAD=$PROFILE_TERM_SO")
+  fi
+  local rc=0
+  timeout --foreground --kill-after=10 --signal=TERM "${PROFILE_CMD_SECONDS:-120}" \
+    "${pre[@]}" "$@" >>"$log" 2>&1 || rc=$?
+  if ((rc == 124 || rc == 137)); then
+    profile_log "command ran for its full ${PROFILE_CMD_SECONDS}s: $*"
+  elif ((rc != 0)); then
+    profile_warn "training command exited $rc: $* (see $(basename "$log"))"
+  fi
+  return 0
+}
+
+# profile_gui_session <command...>
+# Starts a private headless Weston and a session bus, runs the command for
+# PROFILE_GUI_SECONDS, then asks it to quit. profile-term.so turns SIGTERM into
+# exit(0), which is what lets libgcov flush for PGO and BOLT's DT_FINI hook
+# write the .fdata for BOLT. The session runs in a subshell so its HOME, XDG_*
+# and WAYLAND_DISPLAY exports cannot leak into the surrounding build.
+profile_gui_session() {
+  ( _profile_gui_session "$@" )
+}
+
+_profile_gui_session() {
+  local dir
+  dir=$PROFILE_DIR/logs/gui-$(date +%s%N)
+  mkdir -p "$dir"
+  export XDG_RUNTIME_DIR=$dir/xdg
+  export XDG_CONFIG_HOME=$dir/home/.config
+  export XDG_CACHE_HOME=$dir/home/.cache
+  export XDG_DATA_HOME=$dir/home/.local/share
+  export HOME=$dir/home
+  mkdir -p "$XDG_RUNTIME_DIR" "$HOME"
+  chmod 700 "$XDG_RUNTIME_DIR"
+
+  if command -v dbus-launch >/dev/null; then
+    eval "$(dbus-launch --sh-syntax)"
+  fi
+
+  weston --backend=headless-backend.so --socket=wl-profile \
+    --width=1280 --height=800 --idle-time=0 \
+    --log="$dir/weston.log" >"$dir/weston.out" 2>&1 &
+  # Deliberately not local: the EXIT trap below runs after this function's
+  # locals are gone, so it can only see shell-wide variables in the subshell.
+  weston_pid=$!
+  cleanup() {
+    kill "$weston_pid" 2>/dev/null || true
+    [[ -n ${DBUS_SESSION_BUS_PID:-} ]] && kill "$DBUS_SESSION_BUS_PID" 2>/dev/null || true
+  }
+  trap cleanup EXIT
+  local _
+  for _ in $(seq 1 100); do
+    [[ -S $XDG_RUNTIME_DIR/wl-profile ]] && break
+    kill -0 "$weston_pid" 2>/dev/null || break
+    sleep 0.1
+  done
+  if [[ ! -S $XDG_RUNTIME_DIR/wl-profile ]]; then
+    profile_warn "headless Weston did not start (see $dir/weston.log)"
+    return 1
+  fi
+
+  export WAYLAND_DISPLAY=wl-profile
+  export GDK_BACKEND=wayland
+  export QT_QPA_PLATFORM=wayland
+  export LIBGL_ALWAYS_SOFTWARE=1
+  export FONTCONFIG_NO_CHECK_CACHE_VERSION=1
+
+  local -a pre=()
+  if [[ -n ${PROFILE_TERM_SO:-} ]]; then
+    pre=(env "LD_PRELOAD=$PROFILE_TERM_SO")
+  fi
+  profile_log "GUI workload: $* (${PROFILE_GUI_SECONDS}s)"
+  "${pre[@]}" "$@" >"$dir/app.log" 2>&1 &
+  local app_pid=$!
+  local deadline=$((SECONDS + PROFILE_GUI_SECONDS))
+  while ((SECONDS < deadline)); do
+    kill -0 "$app_pid" 2>/dev/null || break
+    sleep 1
+  done
+  if kill -0 "$app_pid" 2>/dev/null; then
+    kill -TERM "$app_pid" 2>/dev/null || true
+    for _ in $(seq 1 20); do
+      kill -0 "$app_pid" 2>/dev/null || break
+      sleep 0.5
+    done
+    kill -KILL "$app_pid" 2>/dev/null || true
+  fi
+  wait "$app_pid" 2>/dev/null || true
+  return 0
+}
+
+# ---------------------------------------------------------------------------
+# Interactive sessions
+#
+# A headless Weston session runs the real Wayland paths, but it accepts no
+# synthetic input: a workload that has to type into a search bar, open a
+# preferences dialog or pick a menu item needs an input device. Xvfb plus
+# xdotool is one, and the applications' X11 backend runs the same code as the
+# Wayland one below GDK/Qt. The workload gets a driver function which launches
+# the application itself, so one session can open as many windows as it needs.
+# ---------------------------------------------------------------------------
+
+# profile_ui_session <driver> [args...]
+# Runs <driver> (a shell function or a script) inside a private X server and
+# session bus. Everything the driver starts is killed when it returns, and the
+# application is ended with SIGTERM so libgcov flushes and BOLT writes .fdata.
+profile_ui_session() {
+  local driver=$1
+  shift
+  ( _profile_ui_session "$driver" "$@" )
+}
+
+_profile_ui_session() {
+  local driver=$1
+  shift
+  if ! command -v Xvfb >/dev/null || ! command -v xdotool >/dev/null; then
+    profile_warn 'Xvfb and xdotool are missing; skipping the interactive workload'
+    return 1
+  fi
+
+  local dir
+  dir=$PROFILE_DIR/logs/ui-$(date +%s%N)
+  mkdir -p "$dir"
+  export XDG_RUNTIME_DIR=$dir/xdg
+  export XDG_CONFIG_HOME=$dir/home/.config
+  export XDG_CACHE_HOME=$dir/home/.cache
+  export XDG_DATA_HOME=$dir/home/.local/share
+  export HOME=$dir/home
+  mkdir -p "$XDG_RUNTIME_DIR" "$HOME"
+  chmod 700 "$XDG_RUNTIME_DIR"
+  export _PROFILE_UI_DIR=$dir
+  export _PROFILE_UI_PID=''
+
+  if command -v dbus-launch >/dev/null; then
+    eval "$(dbus-launch --sh-syntax)"
+  fi
+
+  # Claim a free display number: a runner can build several packages at once,
+  # and each training run starts its own server.
+  local num=${PROFILE_UI_DISPLAY:-91}
+  while ((num < 190)); do
+    [[ ! -e /tmp/.X11-unix/X$num && ! -e /tmp/.X$num-lock ]] && break
+    num=$((num + 1))
+  done
+  export DISPLAY=:$num
+  local screen=${PROFILE_UI_SCREEN:-1280x800}
+  Xvfb "$DISPLAY" -screen 0 "${screen}x24" -nolisten tcp \
+    >"$dir/xvfb.log" 2>&1 &
+  export _PROFILE_UI_WIDTH=${screen%x*}
+  export _PROFILE_UI_HEIGHT=${screen#*x}
+  # Deliberately not local: the EXIT trap runs after these locals are gone.
+  xvfb_pid=$!
+  # Xvfb has no window manager, and without one no window is ever active, so
+  # forceActiveFocus() inside a Qt Quick text field does nothing and typed keys
+  # go nowhere. Any small ICCCM window manager is enough: it maps the window,
+  # gives it the input focus and honours the activation request.
+  wm_pid=''
+  local wm
+  for wm in openbox fluxbox matchbox-window-manager; do
+    command -v "$wm" >/dev/null || continue
+    "$wm" >"$dir/wm.log" 2>&1 &
+    wm_pid=$!
+    break
+  done
+  cleanup_ui() {
+    [[ -n ${_PROFILE_UI_PID:-} ]] && kill -TERM "$_PROFILE_UI_PID" 2>/dev/null
+    [[ -n ${wm_pid:-} ]] && kill "$wm_pid" 2>/dev/null
+    kill "$xvfb_pid" 2>/dev/null || true
+    [[ -n ${DBUS_SESSION_BUS_PID:-} ]] && kill "$DBUS_SESSION_BUS_PID" 2>/dev/null
+  }
+  trap cleanup_ui EXIT
+
+  local _
+  for _ in $(seq 1 100); do
+    [[ -S /tmp/.X11-unix/X$num ]] && break
+    kill -0 "$xvfb_pid" 2>/dev/null || break
+    sleep 0.1
+  done
+  if [[ ! -S /tmp/.X11-unix/X$num ]]; then
+    profile_warn "Xvfb did not start (see $dir/xvfb.log)"
+    return 1
+  fi
+
+  export GDK_BACKEND=x11
+  export QT_QPA_PLATFORM=xcb
+  export LIBGL_ALWAYS_SOFTWARE=1
+  export FONTCONFIG_NO_CHECK_CACHE_VERSION=1
+  profile_log "interactive session on $DISPLAY (driver: $driver)"
+
+  "$driver" "$@"
+}
+
+# profile_ui_launch <command...>
+# Starts the application, waits for its first window and gives it the input
+# focus. Profile data survives the session only if the application is asked to
+# quit, which profile_ui_kill (and the session's exit trap) does.
+profile_ui_launch() {
+  local -a pre=()
+  if [[ -n ${PROFILE_TERM_SO:-} ]]; then
+    pre=(env "LD_PRELOAD=$PROFILE_TERM_SO")
+  fi
+  profile_log "UI workload: $*"
+  "${pre[@]}" "$@" >>"$_PROFILE_UI_DIR/app.log" 2>&1 &
+  _PROFILE_UI_PID=$!
+  local deadline=$((SECONDS + ${PROFILE_UI_WINDOW_WAIT:-60}))
+  while ((SECONDS < deadline)); do
+    if ! kill -0 "$_PROFILE_UI_PID" 2>/dev/null; then
+      profile_warn "the application exited before its window appeared"
+      return 1
+    fi
+    [[ -n $(_profile_ui_windows) ]] && break
+    sleep 0.5
+  done
+  _profile_ui_focus || return 1
+  # A freshly mapped window does not reliably hand keyboard focus to the widget
+  # the workload wants to type into, and GTK/Qt both need a moment after the
+  # click before the first keystroke is accepted.
+  if [[ ${PROFILE_UI_CLICK:-true} == true ]]; then
+    profile_ui_pause "${PROFILE_UI_SETTLE:-2}"
+    profile_ui_click_window
+    profile_ui_pause 1
+  fi
+  profile_ui_titles
+  return 0
+}
+
+# profile_ui_kill
+# Ends the running application with SIGTERM, which profile-term.so turns into
+# exit(0), and waits for it so the profile is on disk before the next step.
+profile_ui_kill() {
+  [[ -n ${_PROFILE_UI_PID:-} ]] || return 0
+  local pid=$_PROFILE_UI_PID
+  _PROFILE_UI_PID=''
+  kill -TERM "$pid" 2>/dev/null || true
+  local _
+  for _ in $(seq 1 20); do
+    kill -0 "$pid" 2>/dev/null || break
+    sleep 0.5
+  done
+  kill -KILL "$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
+  return 0
+}
+
+# _profile_ui_windows
+# Prints "<id> <title>" for every mapped window with a title.
+_profile_ui_windows() {
+  local id title
+  for id in $(xdotool search --onlyvisible --name '.+' 2>/dev/null); do
+    title=$(xdotool getwindowname "$id" 2>/dev/null) || continue
+    [[ -n $title ]] && printf '%s %s\n' "$id" "$title"
+  done
+  return 0
+}
+
+# _profile_ui_focus [title-regex]
+# Focuses the most recently created window whose id or title matches, so later
+# keys and clicks land in it. Xvfb runs without a window manager, so
+# windowactivate cannot be used and the focus has to be set directly.
+_profile_ui_focus() {
+  local pattern=${1:-.} last
+  last=$(_profile_ui_windows |
+    awk -v p="$pattern" '$0 ~ p { id = $1 } END { print id }')
+  [[ -n $last ]] || return 1
+  xdotool windowfocus "$last" 2>/dev/null || true
+  return 0
+}
+
+# profile_ui_wait_window <title-regex> [seconds]
+# Waits for a window to appear and focuses it; used after an action that opens
+# a dialog, so the driver can tell whether it opened at all.
+profile_ui_wait_window() {
+  local pattern=$1 deadline=$((SECONDS + ${2:-20}))
+  while ((SECONDS < deadline)); do
+    if _profile_ui_focus "$pattern" 2>/dev/null; then
+      return 0
+    fi
+    sleep 0.25
+  done
+  profile_warn "no window matched '$pattern'"
+  return 1
+}
+
+# profile_ui_keys <xdotool key sequence>...
+# Sends keysyms ("ctrl+f", "Return", "Escape", "Down", "Tab").
+profile_ui_keys() {
+  xdotool key --clearmodifiers --delay "${PROFILE_UI_KEY_DELAY:-40}" "$@" \
+    2>>"$_PROFILE_UI_DIR/input.log"
+  return 0
+}
+
+# profile_ui_type <text>
+# Types the text into the focused widget.
+profile_ui_type() {
+  xdotool type --clearmodifiers --delay "${PROFILE_UI_KEY_DELAY:-25}" -- "$*" \
+    2>>"$_PROFILE_UI_DIR/input.log"
+  return 0
+}
+
+# profile_ui_click <x> <y>
+profile_ui_click() {
+  xdotool mousemove "$1" "$2" click 1 2>>"$_PROFILE_UI_DIR/input.log"
+  return 0
+}
+
+# profile_ui_focus_attention [x-fraction] [y-fraction]
+# Clicks once inside the focused window. A freshly mapped GTK window does not
+# always hand keyboard focus to a text widget by itself, and a click both moves
+# the X input focus and (in an editor) places the caret.
+profile_ui_click_window() {
+  local fx=${1:-0.35} fy=${2:-0.6} x y id
+  id=$(xdotool getwindowfocus 2>/dev/null) || return 1
+  eval "$(xdotool getwindowgeometry --shell "$id" 2>/dev/null)" || return 1
+  x=$(awk -v a="$X" -v b="$WIDTH" -v f="$fx" 'BEGIN { printf "%d", a + b * f }')
+  y=$(awk -v a="$Y" -v b="$HEIGHT" -v f="$fy" 'BEGIN { printf "%d", a + b * f }')
+  profile_ui_click "$x" "$y"
+  return 0
+}
+
+# profile_ui_pause [seconds]
+# Lets the application process the input and redraw before the next step.
+profile_ui_pause() {
+  sleep "${1:-1}"
+}
+
+# profile_ui_titles
+# Records the window titles currently on screen. A workload that claims to open
+# a dialog leaves evidence here even when nothing else about it is asserted.
+profile_ui_titles() {
+  {
+    printf -- '--- %s\n' "$(date +%H:%M:%S)"
+    _profile_ui_windows
+  } >>"$_PROFILE_UI_DIR/windows.log" 2>/dev/null || true
+  return 0
+}
+
+# profile_ui_shot <name>
+# Saves the current screen as a PNG under the session's log directory. A
+# workload that claims to reach a dialog or a composer leaves a picture behind,
+# which is the difference between a training run that ran and one that merely
+# typed into a window that was not there.
+profile_ui_shot() {
+  local name=$1 out
+  command -v ffmpeg >/dev/null || return 0
+  [[ -n ${DISPLAY:-} && -n ${_PROFILE_UI_DIR:-} ]] || return 0
+  mkdir -p "$_PROFILE_UI_DIR/shots"
+  out=$_PROFILE_UI_DIR/shots/${name:-screen}.png
+  ffmpeg -loglevel error -y -f x11grab -draw_mouse 1 \
+    -video_size "${_PROFILE_UI_WIDTH:-1280}x${_PROFILE_UI_HEIGHT:-800}" \
+    -i "$DISPLAY" -frames:v 1 "$out" >/dev/null 2>&1 || return 0
+  return 0
+}
+
+# profile_replace <source> <destination>
+# Replaces a binary by rename. cp onto a path whose inode is still mapped by
+# the training process (or by BOLT's forked profile watcher) fails with
+# "Text file busy"; rename swaps the directory entry and leaves the old inode
+# to the processes that still hold it.
+_profile_replace() {
+  local src=$1 dest=$2 tmp
+  tmp=$dest.profile-new
+  if cp -a "$src" "$tmp" && mv -f "$tmp" "$dest"; then
+    return 0
+  fi
+  rm -f "$tmp"
+  return 1
+}
+
+# _profile_binary_runs <path>
+# A BOLT rewrite can produce a binary that no longer starts, or one that starts
+# and then spins; --version is the one flag every CLI accepts, and the timeout
+# keeps a hung rewrite from stalling the build.
+_profile_binary_runs() {
+  local bin=$1
+  timeout "${PROFILE_BOLT_VERIFY_TIMEOUT:-30}" "$bin" --version >/dev/null 2>&1
+}
+
+# profile_bolt_apply <pkgdir> <package-relative binary>...
+# Instruments the installed binaries, runs the training workload against the
+# package tree, then rewrites each binary with its merged profile. A target
+# whose training produced no data is restored untouched, and a rewrite that no
+# longer starts is rolled back, so a failed BOLT run can only cost build time,
+# never a broken package.
+profile_bolt_apply() {
+  local pkgdir=$1
+  shift
+  profile_bolt_enabled || return 0
+  profile_prepare
+  if [[ -z ${PROFILE_BOLT_RUNTIME:-} ]]; then
+    profile_warn 'BOLT runtime unavailable; leaving binaries untouched'
+    return 0
+  fi
+  if ! command -v llvm-bolt >/dev/null || ! command -v merge-fdata >/dev/null; then
+    profile_warn 'llvm-bolt or merge-fdata is missing; leaving binaries untouched'
+    return 0
+  fi
+
+  local work=$PROFILE_DIR/bolt
+  rm -rf "$work"
+  mkdir -p "$work/orig" "$work/instrumented" "$work/fdata" "$work/out"
+
+  # Training runs against a private copy of the package tree rather than the
+  # package directory. The instrumented binary has to sit at a path that
+  # nothing replaces while it runs: BOLT's runtime finds its own file through
+  # /proc/self/map_files, and a binary that was overwritten (or unlinked by a
+  # rename) there fails to open or loses its .bolt.instr.tables section.
+  # Hardlinks make the copy cheap; the binaries below are all installed by
+  # rename, which breaks the link instead of editing the shared inode.
+  local run=$work/run
+  if ! cp -al "$pkgdir" "$run" 2>/dev/null; then
+    rm -rf "$run"
+    if ! cp -a "$pkgdir" "$run"; then
+      profile_warn 'could not stage the package tree for training'
+      return 0
+    fi
+  fi
+
+  local -a rels=()
+  local -A ids=()
+  local rel bin id
+  for rel in "$@"; do
+    bin=$pkgdir/$rel
+    if [[ ! -f $bin ]]; then
+      profile_warn "BOLT target missing: $rel"
+      continue
+    fi
+    id=${rel//\//_}
+    ids[$rel]=$id
+    cp -a "$bin" "$work/orig/$id"
+    # llvm-bolt occasionally dies instrumenting a large binary on the first
+    # attempt and succeeds on the next; a retry keeps that from costing the
+    # whole optimisation.
+    local attempt instrumented=false
+    # BOLT records the command line it was given inside the output binary, and
+    # makepkg flags any package file that mentions $srcdir. Running from the
+    # workspace with relative paths keeps that record free of build paths.
+    if [[ ! -e $work/libbolt_rt_instr.a ]]; then
+      cp -f "$PROFILE_BOLT_RUNTIME" "$work/libbolt_rt_instr.a"
+    fi
+    for attempt in 1 2; do
+      if ( cd "$work" && llvm-bolt "orig/$id" --instrument \
+        --runtime-instrumentation-lib=libbolt_rt_instr.a \
+        --instrumentation-file="$work/fdata/$id.fdata" \
+        --instrumentation-file-append-pid \
+        --instrumentation-sleep-time="${PROFILE_BOLT_SLEEP_TIME:-5}" \
+        --instrumentation-no-counters-clear \
+        -o "instrumented/$id" ) >>"$work/instrument-$id.log" 2>&1; then
+        instrumented=true
+        break
+      fi
+      profile_warn "instrumenting $rel failed (attempt $attempt)"
+    done
+    if [[ $instrumented != true ]]; then
+      profile_warn "could not instrument $rel"
+      continue
+    fi
+    if ! _profile_replace "$work/instrumented/$id" "$run/$rel"; then
+      profile_warn "could not install the instrumented $rel"
+      continue
+    fi
+    rels+=("$rel")
+    profile_log "instrumented $rel"
+  done
+
+  if ((${#rels[@]} == 0)); then
+    profile_warn 'no binary could be instrumented; leaving the package as built'
+    return 0
+  fi
+
+  PROFILE_ROOT=$run profile_train bolt || true
+
+  # BOLT's runtime writes the profile from the watcher process it forks at
+  # startup, so the data lands a moment after the workload exits rather than
+  # during training. Give it a few seconds before deciding a target is empty.
+  local waited=0 ready rel
+  while ((waited < 15)); do
+    ready=1
+    for rel in "${rels[@]}"; do
+      # The runtime creates the file before the watcher has written to it, so
+      # existence is not enough: wait until some run has actually recorded data.
+      local seen=0 file
+      for file in "$work"/fdata/"${ids[$rel]}".fdata*; do
+        [[ -s $file ]] && { seen=1; break; }
+      done
+      ((seen)) || ready=0
+    done
+    ((ready)) && break
+    sleep 1
+    waited=$((waited + 1))
+  done
+
+  for rel in "${rels[@]}"; do
+    id=${ids[$rel]}
+    bin=$pkgdir/$rel
+    local recorded=0 file
+    for file in "$work"/fdata/"$id".fdata*; do
+      [[ -s $file ]] && { recorded=1; break; }
+    done
+    if ((recorded == 0)); then
+      profile_warn "no BOLT profile for $rel; publishing the unabridged build"
+      # The runtime's own diagnostics are the only clue for why a run produced
+      # nothing, and they land in the workload's log.
+      grep -h 'BOLT' "$PROFILE_DIR"/logs/gui-*/app.log "$PROFILE_DIR"/logs/cmd-*.log \
+        2>/dev/null | sort -u | tail -5 | sed 's/^/    /' >&2 || true
+      continue
+    fi
+    # Each process writes its own file (--instrumentation-file-append-pid), so
+    # a daemon that forks workers cannot interleave records.
+    # shellcheck disable=SC2086
+    merge-fdata "$work"/fdata/"$id".fdata* >"$work/fdata/$id.merged" \
+      2>>"$work/merge-$id.log" || {
+      profile_warn "could not merge the BOLT profile for $rel"
+      continue
+    }
+    if [[ ! -s $work/fdata/$id.merged ]]; then
+      profile_warn "the merged BOLT profile for $rel is empty"
+      continue
+    fi
+    local -a args=()
+    if file "$bin" | grep -q 'shared object'; then
+      args=("${PROFILE_BOLT_SO_ARGS[@]}")
+    else
+      args=("${PROFILE_BOLT_ARGS[@]}")
+    fi
+    if ( cd "$work" && llvm-bolt "orig/$id" -data "fdata/$id.merged" \
+      -o "out/$id" "${args[@]}" ) >>"$work/optimize-$id.log" 2>&1; then
+      if ! _profile_replace "$work/out/$id" "$bin"; then
+        profile_warn "could not install the optimised $rel"
+        continue
+      fi
+      if [[ ${PROFILE_BOLT_VERIFY:-true} == true ]] && ! _profile_binary_runs "$bin"; then
+        _profile_replace "$work/orig/$id" "$bin" ||
+          profile_warn "could not restore the unoptimised $rel"
+        profile_warn "the optimised $rel did not start; keeping the build it was made from"
+        continue
+      fi
+      profile_log "BOLT applied to $rel"
+      grep -E 'BOLT-INFO: (Functions|Basic blocks|.*execution profile)' \
+        "$work/optimize-$id.log" >>"$PROFILE_DIR/stats.txt" 2>/dev/null || true
+      printf 'BOLT %s: %s bytes of profile\n' "$rel" \
+        "$(stat -c %s "$work/fdata/$id.merged")" >>"$PROFILE_DIR/stats.txt"
+    else
+      profile_warn "llvm-bolt failed for $rel; the package keeps the build it was made from"
+    fi
+  done
+  return 0
+}
+
+# profile_summary
+# Prints the profile workspace state for build logs and the job summary.
+profile_summary() {
+  profile_enabled || return 0
+  profile_prepare
+  local gcda profraw fdata
+  gcda=$(find "$PROFILE_DIR" -name '*.gcda' -type f 2>/dev/null | wc -l)
+  profraw=$(find "$PROFILE_DIR" -name '*.profraw' -type f 2>/dev/null | wc -l)
+  fdata=$(find "$PROFILE_DIR/bolt/fdata" -name '*.fdata' -type f 2>/dev/null | wc -l)
+  profile_log "summary: mode=$PROFILE_MODE gcda=$gcda profraw=$profraw fdata=$fdata"
+}
+
+profile_defaults

@@ -150,8 +150,10 @@ Two hard requirements:
 
 - Keep the integrity arrays (e.g. `sha256sums`) valid. CI runs `updpkgsums`
   before every build, so you can leave new entries as `'SKIP'`.
-- Sources must be deterministic for a given `pkgver` (no `-git` checkouts),
-  otherwise every 30-minute check will rebuild the package.
+- Sources must be deterministic for a given `pkgver` (no unpinned `-git`
+  checkouts), otherwise every 30-minute check will rebuild the package. A
+  `-git` package may follow a branch as long as its source URL pins the exact
+  commit (see `nvdriver-git`): the tarball a `pkgver` names then never changes.
 
 `makedepends` are installed by `scripts/build-package.sh` before building, so a
 source package only needs to list them. Entries that are not in the configured
@@ -196,6 +198,107 @@ No package is force-rebuilt then; the run only does what a scheduled run does,
 so an upstream version change in the same window still builds. This suits
 metadata refreshes and comment or README edits. A different marker can be set
 with `SKIP_MARKER` when running the script by hand.
+
+## Profiling (PGO + BOLT)
+
+A source package can opt into a profiled build by shipping a `profile.conf`
+next to its PKGBUILD:
+
+```bash
+PROFILE_MODE='pgo+bolt'   # or 'pgo' / 'bolt'
+PROFILE_CC='gcc'
+PROFILE_TRAIN='profile-train.sh'
+PROFILE_GUI=true
+PROFILE_GUI_SECONDS=90
+PROFILE_CMD_SECONDS=120
+PROFILE_DEPS=(hunspell-en_us)   # extra packages, training only
+```
+
+`scripts/build-package.sh` installs the profiling tools (`clang`, `llvm-bolt`,
+`weston`, `Xvfb`, `xdotool`, `dbus`), exports `PROFILE_LIB`, and the PKGBUILD
+calls the helpers in `scripts/profile.sh`:
+
+| Helper | Called from | What it does |
+| --- | --- | --- |
+| `profile_cflags <generate\|use>` | `build()` | `-fprofile-generate` / `-fprofile-use` flags |
+| `profile_rustflags <generate\|use>` | `build()` | rustc's `-Cprofile-generate` / `-Cprofile-use` |
+| `profile_pgo_prepare` | `build()` | starts a fresh PGO run |
+| `profile_train <pgo\|bolt>` | `build()`, BOLT | runs `profile-train.sh` |
+| `profile_pgo_finish` | `build()` | merges the profile and checks that it landed |
+| `profile_bolt_apply <pkgdir> <bin>` | `package()` | instruments, trains, rewrites |
+
+`build()` compiles the package three times: an instrumented pass, the training
+workload, then a `-fprofile-use` pass. `package()` then instruments the
+installed binary with BOLT, runs the same workload through it, merges the
+`.fdata` and rewrites the binary in place. Every stage is best-effort: a
+training run that produces no profile leaves the package exactly as built.
+
+Rust packages use the same pipeline with LLVM's own profile format: the PKGBUILD
+puts `profile_rustflags` into `RUSTFLAGS` (cargo links the binaries itself, so
+nothing goes into `LDFLAGS`), the instrumented build writes `.profraw` through
+`LLVM_PROFILE_FILE`, and `profile_pgo_finish` merges them with `llvm-profdata`
+into the `merged.profdata` that `-Cprofile-use` reads. `packages/kache` and
+`packages/bald` do this; a mixed tree can have both `.gcda` and `.profraw`.
+
+Training runs against either a private headless Weston session
+(`profile_gui_session`) or a private X server with `Xvfb` (`profile_ui_session`),
+so a workload can type, click and open dialogs. Two helpers exist because the
+two cover different code: Weston exercises the Wayland platform plugin, X11 the
+input-driven paths. `profile-term.so` turns the `SIGTERM` that ends a session
+into `exit(0)`, which is what makes libgcov flush and BOLT write its profile.
+
+A workload is a normal script receiving `PROFILE_ROOT` (the tree to run) and
+`PROFILE_STAGE` (`pgo` or `bolt`). The workloads in this repository:
+
+- `packages/gnome-text-editor-without-save-dialog/profile-train.sh` opens
+  documents in several languages, types, undoes, saves, walks the primary menu,
+  opens preferences and the shortcuts window, and runs search/replace.
+- `packages/lightning-matrix/profile-train.sh` starts a throwaway Synapse
+  (`profile-homeserver.py`, seeded by `profile-seed.py` with rooms, messages,
+  avatars and images), runs the headless Rust SDK harness twice (fresh and
+  persistent store), then logs the real client in, switches conversations,
+  pages through timelines, loads the seeded images (PNG, GIF, JPEG and WebP),
+  types misspellings so the spell checker runs, searches the local index and
+  sends a plain and an encrypted message that are verified on the homeserver
+  afterwards.
+- `packages/kache/profile-train.sh` walks the cache client (help, completions,
+  JSON reports, `init --check`, `doctor --probe`, stats and miss explanations)
+  and then gives the engine work: a Cargo workspace whose binary sits on a path
+  library, a build-dependency and a proc macro, so one build is a library unit,
+  a host build-dependency, a host proc macro, the build script's own compile and
+  its run, and the binary; it is built twice so the second build is a cache hit.
+  The same C object is compiled twice through the shim farm. The reports the run
+  prints are the profile.
+- `packages/bald/profile-train.sh` links a small corpus with gcc, clang, the
+  `-B` driver trick, `--ld-path`, a shared object, a static archive, GNU-ld
+  behaviour, `--stats`, a reproducer archive, gcc and clang LTO bitcode and a
+  WebAssembly module, then relinks to exercise the cache.
+
+`scripts/build-package.sh` prints the collected statistics to the job summary:
+profile file counts and sizes, and BOLT's "N out of M functions have non-empty
+execution profile" line.
+
+BOLT's ELF writer does not understand `DT_RELR`. A binary linked with
+`-z pack-relative-relocs` (the Arch default) is rewritten with a shifted dynamic
+table and aborts in `ld.so` with a `_dl_setup_hash` assertion. Packages that ask
+for BOLT therefore link with `-Wl,-z,nopack-relative-relocs` in their profiled
+build; `packages/lightning-matrix/PKGBUILD` shows the conditional.
+
+Rust packages reach the linker through rustc, so the same two points are made
+with rustc flags: `packages/bald` adds `-C link-arg=-Wl,--emit-relocs` when BOLT
+is enabled, because its build script links the release binary with `-no-pie`
+(no relative relocations, hence no `DT_RELR`, but also no rebase data for BOLT
+to instrument). A binary that stays PIE and links with
+`-z pack-relative-relocs` hits the `DT_RELR` failure described above.
+
+BOLT can also produce code that loads but misbehaves. `packages/lightning-matrix`
+runs PGO only for that reason: a BOLT pass driven by a real profile rewrites the
+271 MiB Qt/Rust executable into something that dies in a constructor at startup
+(SIGILL), with every combination of `-reorder-blocks`, `-reorder-functions`,
+`-split-functions` and `-icf`, while a pass without profile data keeps working.
+The first build looked healthy only because the workload had produced almost no
+profile (0.5% of functions); always train with something that executes real work
+before trusting a "BOLT applied" line.
 
 ## Removing a package
 

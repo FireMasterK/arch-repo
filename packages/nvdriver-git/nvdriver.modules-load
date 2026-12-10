@@ -1,0 +1,6 @@
+# Load the driver and the desktop companions at boot. Without a supported GPU
+# the probe fails harmlessly; the devnodes service then times out and leaves
+# /dev/nvidia* alone.
+nvidia_rs
+nvidia_rs_modeset
+nvidia_rs_drm

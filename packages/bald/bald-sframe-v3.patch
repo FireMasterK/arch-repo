@@ -1,0 +1,46 @@
+From: Arch packaging <noreply@archlinux.invalid>
+Subject: [PATCH] sframe: drop a table written by a newer toolchain instead of the link
+
+gcc 16 writes SFrame version 3 into its crate-startup objects. This release
+merges version 2 only and turns every other version into a fatal
+"cannot merge .sframe" error, so on such a system every driver link fails
+before it starts: the table comes from the toolchain's own crt1.o/Scrt1.o,
+not from the user's code.
+
+Only the version case degrades. Merging a partial table would misdescribe the
+functions whose rows were dropped, so the output section is emitted empty
+instead; .eh_frame, which is what the runtime unwinder actually reads, is
+untouched. Every other parse error still fails the link, because those mean
+the inputs are malformed rather than newer.
+
+The reason is prefixed with the input's file name by bald_sframe::plan, hence
+the substring test.
+
+Drop this patch once upstream handles version 3.
+---
+ crates/bald-layout-bin-sframe/src/lib.rs | 16 +++++++++++++---
+ 1 file changed, 13 insertions(+), 3 deletions(-)
+
+diff --git a/crates/bald-layout-bin-sframe/src/lib.rs b/crates/bald-layout-bin-sframe/src/lib.rs
+--- a/crates/bald-layout-bin-sframe/src/lib.rs
++++ b/crates/bald-layout-bin-sframe/src/lib.rs
+@@ -34,9 +34,19 @@ pub fn merge(
+     }
+     let plan = match bald_sframe::plan(files, placements, &inputs, relocation)? {
+         Ok(plan) => plan,
++        // A newer toolchain's table, not a malformed one: emit nothing and
++        // keep the link. bald_sframe::plan prefixes the reason with the input
++        // file's name, so the version text is matched within the message.
++        Err(reason) if reason.contains("SFrame version ") => {
++            for input in &inputs {
++                placements[input.file().index()][input.section().index()].out_sec = DROPPED;
++            }
++            outsecs.secs[output].size = 0;
++            return Ok(None);
++        }
+         Err(reason) => {
+             anyhow::bail!("cannot merge .sframe: {reason}");
+         }
+     };
+     for input in &inputs {
+         placements[input.file().index()][input.section().index()].out_sec = DROPPED;

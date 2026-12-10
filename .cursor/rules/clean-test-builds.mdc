@@ -1,0 +1,46 @@
+---
+description: Delete packages built only to test a PKGBUILD once the build succeeds; keep them on failure for debugging
+alwaysApply: true
+---
+
+# Clean up test builds after they succeed
+
+When you build a package only to verify that it builds (a "does this
+PKGBUILD/updater/script still work" check), delete the artifacts in the same turn
+once the build exits 0. A successful build proves nothing about the artifact, and
+these files are 100–250 MiB each.
+
+## When it applies
+
+- `./scripts/local-build.sh <pkg>`, a manual `makepkg`, or any other test build.
+- Only when the user asked to *test* the build. If they asked for a package to
+  install, inspect, smoke-test, publish, or hand over, keep it.
+
+## What to delete (only after `exit 0`)
+
+```bash
+rm -f  out/*.pkg.tar.zst out/*.pkg.tar.zst.sig
+rm -f  out/PKGBUILD.* out/SRCINFO.* out/PROFILE.*.txt
+rm -rf packages/<pkg>/pkg packages/<pkg>/src
+rm -rf _repo _artifacts            # local-publish / container scratch output
+rm -rf .srcdest                    # upstream downloads for the test build
+```
+
+For `.ccache/`, never delete the directory — it is the shared compiler cache and
+the next build would recompile everything. Trim it back to the configured cap
+instead:
+
+```bash
+CCACHE_DIR=$PWD/.ccache ccache --max-size=1G --cleanup 2>/dev/null || true
+```
+
+## What never to delete
+
+- `packages/<pkg>/PKGBUILD`, `.SRCINFO`, `update.sh`, `smoke.conf`, `profile.conf`,
+  `profile-train.sh`, patches, or any tracked file — only `pkg/` and `src/` are
+  throwaway.
+- `smoke-logs/`, build logs, and the artifacts themselves when the build **failed**:
+  they are the evidence for the failure.
+- Don't reach for `git clean -xdf`; it wipes caches and unrelated untracked files.
+  Delete the listed paths explicitly, then confirm with `git status --short` that
+  no tracked file was touched.

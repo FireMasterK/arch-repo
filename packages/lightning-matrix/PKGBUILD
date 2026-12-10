@@ -56,6 +56,19 @@ optdepends=(
 conflicts=('lightning-matrix-appimage')
 options=('!debug')
 
+# Optional PGO + BOLT build. scripts/build-package.sh exports PROFILE_LIB and
+# PROFILE_ENABLE when it runs a profiled build; a plain makepkg never sources
+# these files and produces exactly the package it did before.
+_profile_conf=${startdir:-$(dirname -- "${BASH_SOURCE[0]}")}/profile.conf
+if [[ -r ${PROFILE_LIB:-} ]]; then
+  # shellcheck source=../../scripts/profile.sh
+  source "$PROFILE_LIB"
+  [[ -r $_profile_conf ]] && source "$_profile_conf"
+fi
+if declare -F profile_defaults >/dev/null; then
+  profile_defaults
+fi
+
 # CachyOS' compiler flags (pacman/makepkg.conf), pinned to the x86-64-v3
 # baseline instead of -march=native so the package stays portable, and linked
 # with mold. -march=native and -march=znver* are avoided on purpose: the
@@ -70,9 +83,20 @@ _cflags=(
 _cxxflags=("${_cflags[@]}" -Wp,-D_GLIBCXX_ASSERTIONS)
 _ldflags=(
   -Wl,-O1 -Wl,--sort-common -Wl,--as-needed
-  -Wl,-z,relro -Wl,-z,now -Wl,-z,pack-relative-relocs
+  -Wl,-z,relro -Wl,-z,now
   -fuse-ld=mold
 )
+# Packed relative relocations are the default on Arch, but BOLT's ELF writer
+# does not understand DT_RELR: it drops the RELRSZ tag, the dynamic table ends
+# up shifted and the result aborts in ld.so with a _dl_setup_hash assertion.
+# BOLT is only requested for profiled builds, so plain builds keep the packed
+# relocations and profiled ones trade ~48 KiB of relocation table for working
+# code layout.
+if declare -F profile_bolt_enabled >/dev/null && profile_bolt_enabled; then
+  _ldflags+=(-Wl,-z,nopack-relative-relocs)
+else
+  _ldflags+=(-Wl,-z,pack-relative-relocs)
+fi
 # LTO for the C++/Qt tree, like a stock Arch build. It stays out of the CFLAGS
 # cargo sees: the cc crate compiles aws-lc and the bundled SQLite into the Rust
 # archive, and GCC LTO IR there would need -flto on cargo's own link steps as
@@ -98,23 +122,26 @@ prepare() {
   cargo fetch --locked --manifest-path "$srcdir/$_upstream/rust/Cargo.toml"
 }
 
-build() {
-  export CARGO_HOME="$srcdir/cargo-home"
-
-  # Exported so the C/C++ dependencies cargo compiles itself (aws-lc, SQLite)
-  # get the same optimisation flags.
-  export CFLAGS="${_cflags[*]}"
-  export CXXFLAGS="${_cxxflags[*]}"
-  export LDFLAGS="${_ldflags[*]}"
-  export RUSTFLAGS="${_rustflags[*]}"
+_lightning_build() {
+  local stage=$1
+  local cflags="${_cflags[*]} ${_lto[*]}"
+  local cxxflags="${_cxxflags[*]} ${_lto[*]}"
+  local ldflags="${_ldflags[*]} ${_lto[*]}"
+  if [[ $stage != plain ]] && declare -F profile_cflags >/dev/null; then
+    cflags+=" $(profile_cflags "$stage")"
+    cxxflags+=" $(profile_cflags "$stage")"
+    ldflags+=" $(profile_ldflags "$stage")"
+  fi
 
   # The install type is left at its default "development": Arch packages are
   # updated by pacman, so the bundled updater must never replace files itself.
   cmake -S "$srcdir/$_upstream" -B build -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
-    -DCMAKE_C_FLAGS="${_cflags[*]} ${_lto[*]}" \
-    -DCMAKE_CXX_FLAGS="${_cxxflags[*]} ${_lto[*]}" \
-    -DCMAKE_EXE_LINKER_FLAGS="${_ldflags[*]} ${_lto[*]}" \
+    -DCMAKE_C_FLAGS="$cflags" \
+    -DCMAKE_CXX_FLAGS="$cxxflags" \
+    -DCMAKE_EXE_LINKER_FLAGS="$ldflags" \
+    -DCMAKE_SHARED_LINKER_FLAGS="$ldflags" \
+    -DCMAKE_MODULE_LINKER_FLAGS="$ldflags" \
     -DCMAKE_INSTALL_PREFIX=/usr \
     -DBUILD_TESTING=OFF \
     -DENABLE_RUST_SDK_BACKEND=ON \
@@ -135,6 +162,42 @@ build() {
   ranlib "$rustlib"
 
   cmake --build build
+
+  # The training workload runs the installed client so the QML resources and
+  # the desktop integration live at their final paths.
+  if [[ $stage == generate ]]; then
+    DESTDIR="$PROFILE_ROOT" cmake --install build --prefix /usr
+  fi
+}
+
+build() {
+  export CARGO_HOME="$srcdir/cargo-home"
+
+  # Exported so the C/C++ dependencies cargo compiles itself (aws-lc, SQLite)
+  # get the same optimisation flags. PGO stays out of these variables on
+  # purpose: cargo's objects are a prebuilt archive, and instrumenting them
+  # would either bloat the shipped library or require a second cargo build.
+  export CFLAGS="${_cflags[*]}"
+  export CXXFLAGS="${_cxxflags[*]}"
+  export LDFLAGS="${_ldflags[*]}"
+  export RUSTFLAGS="${_rustflags[*]}"
+
+  if declare -F profile_pgo_enabled >/dev/null && profile_pgo_enabled; then
+    profile_pgo_prepare
+    if _lightning_build generate && profile_train pgo && profile_pgo_finish; then
+      if ! _lightning_build use; then
+        profile_warn 'PGO rebuild failed; falling back to a plain build'
+        profile_disable_pgo
+        _lightning_build plain
+      fi
+    else
+      profile_warn 'PGO training produced no usable profile; falling back to a plain build'
+      profile_disable_pgo
+      _lightning_build plain
+    fi
+  else
+    _lightning_build plain
+  fi
 }
 
 package() {
@@ -146,4 +209,10 @@ package() {
     "$pkgdir/usr/share/doc/$pkgname/README.md"
   install -Dm644 "$srcdir/$_upstream/packaging-ci/packaging/common/lightning.metainfo.xml" \
     "$pkgdir/usr/share/metainfo/lightning.metainfo.xml"
+
+  # BOLT runs on the installed client (still unstripped here) so the package
+  # ships the reordered code. A target with no profile is left as built.
+  if declare -F profile_bolt_enabled >/dev/null && profile_bolt_enabled; then
+    profile_bolt_apply "$pkgdir" usr/bin/lightning-matrix
+  fi
 }

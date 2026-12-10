@@ -45,6 +45,19 @@ provides=('gnome-text-editor')
 conflicts=('gnome-text-editor')
 options=('!debug' '!lto')
 
+# Optional PGO + BOLT build. scripts/build-package.sh exports PROFILE_LIB and
+# PROFILE_ENABLE when it runs a profiled build; a plain makepkg never sources
+# these files and produces exactly the package it did before.
+_profile_conf=${startdir:-$(dirname -- "${BASH_SOURCE[0]}")}/profile.conf
+if [[ -r ${PROFILE_LIB:-} ]]; then
+  # shellcheck source=../../scripts/profile.sh
+  source "$PROFILE_LIB"
+  [[ -r $_profile_conf ]] && source "$_profile_conf"
+fi
+if declare -F profile_defaults >/dev/null; then
+  profile_defaults
+fi
+
 # CachyOS' compiler flags (pacman/makepkg.conf), pinned to the x86-64-v3
 # baseline instead of -march=native so the package stays portable, and linked
 # with mold. -march=native and -march=znver* are avoided on purpose: the
@@ -80,22 +93,52 @@ prepare() {
   patch -p1 --forward --fuzz=3 -i "$srcdir/avoid_save_dialog_on_close.patch"
 }
 
-build() {
-  cd "$_upstream"
-
-  export CFLAGS="${_cflags[*]} ${_lto[*]}"
-  export LDFLAGS="${_ldflags[*]} ${_lto[*]}"
+_gte_build() {
+  local stage=$1
+  local cflags="${_cflags[*]} ${_lto[*]}"
+  local ldflags="${_ldflags[*]} ${_lto[*]}"
+  if [[ $stage != plain ]] && declare -F profile_cflags >/dev/null; then
+    cflags+=" $(profile_cflags "$stage")"
+    ldflags+=" $(profile_ldflags "$stage")"
+  fi
 
   # A reused $srcdir (local rebuilds) may still hold a configured build tree
   # from a previous flag set, which `meson setup` would silently reuse.
   rm -rf build
 
-  meson setup build \
+  CFLAGS="$cflags" LDFLAGS="$ldflags" meson setup build \
     --prefix=/usr \
     --buildtype=plain \
     --wrap-mode=nodownload \
     -Dbugreport_url='https://github.com/FireMasterK/arch-repo/issues'
   meson compile -C build
+
+  # The training workload runs the installed application, not the build-tree
+  # one: it needs the GSettings schema and resources at their final paths.
+  if [[ $stage == generate ]]; then
+    DESTDIR="$PROFILE_ROOT" meson install -C build --no-rebuild
+  fi
+}
+
+build() {
+  cd "$_upstream"
+
+  if declare -F profile_pgo_enabled >/dev/null && profile_pgo_enabled; then
+    profile_pgo_prepare
+    if _gte_build generate && profile_train pgo && profile_pgo_finish; then
+      if ! _gte_build use; then
+        profile_warn 'PGO rebuild failed; falling back to a plain build'
+        profile_disable_pgo
+        _gte_build plain
+      fi
+    else
+      profile_warn 'PGO training produced no usable profile; falling back to a plain build'
+      profile_disable_pgo
+      _gte_build plain
+    fi
+  else
+    _gte_build plain
+  fi
 }
 
 check() {
@@ -106,4 +149,10 @@ check() {
 package() {
   cd "$_upstream"
   meson install -C build --no-rebuild --destdir "$pkgdir"
+
+  # BOLT runs on the installed binary (still unstripped here) so the package
+  # ships the reordered code. A target with no profile is left as built.
+  if declare -F profile_bolt_enabled >/dev/null && profile_bolt_enabled; then
+    profile_bolt_apply "$pkgdir" usr/bin/gnome-text-editor
+  fi
 }

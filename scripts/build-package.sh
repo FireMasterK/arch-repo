@@ -37,35 +37,95 @@ if [[ ${FORCE:-false} == true && $before == "$after" ]]; then
   bump_pkgrel PKGBUILD
 fi
 
-# makepkg runs with --nodeps/--nocheck, so install the build dependencies here.
-# Deps that are not in the configured repos (e.g. a sibling package from this
-# repo) are skipped; makepkg does not need them to run.
-install_makedepends() {
-  local dep
-  local -a deps=() available=()
+# install_deps <label> <dependency>...
+# Installs the dependencies that exist in the configured repos. Entries that do
+# not (for example a sibling package from this repo) are skipped, because
+# makepkg runs with --nodeps.
+install_deps() {
+  local label=$1 dep
+  shift
+  local -a available=()
 
-  mapfile -t deps < <(
-    makepkg --printsrcinfo |
-      sed -n 's/^[[:space:]]*makedepends = //p' |
-      sed 's/[<>=].*//' |
-      sort -u
-  )
-
-  for dep in "${deps[@]}"; do
+  for dep in "$@"; do
+    dep=${dep%%[<>=]*}
     [[ -n $dep ]] || continue
     if pacman -Si "$dep" >/dev/null 2>&1; then
       available+=("$dep")
     else
-      log "skipping makedepend '$dep' (not in the sync repos)"
+      log "skipping $label '$dep' (not in the sync repos)"
     fi
   done
 
   ((${#available[@]})) || return 0
-  log "installing makedepends: ${available[*]}"
+  log "installing $label: ${available[*]}"
   sudo pacman -S --needed --noconfirm --asdeps "${available[@]}"
 }
 
+# srcinfo_field <field>
+# Prints the values of a .SRCINFO field, one per line, without version bounds.
+srcinfo_field() {
+  makepkg --printsrcinfo |
+    sed -n "s/^[[:space:]]*$1 = //p" |
+    sed 's/[<>=].*//' |
+    sort -u
+}
+
+install_makedepends() {
+  local -a deps=()
+  mapfile -t deps < <(srcinfo_field makedepends)
+  install_deps makedepends "${deps[@]}"
+}
+
+# Profiling is opt-in per package through profile.conf. PROFILE_ENABLE defaults
+# to true so CI, local builds and smoke retries all produce the same artifact;
+# set it to false for a quick unprofiled build. A package without profile.conf
+# is never profiled.
+profile_conf=$dir/profile.conf
+profile_on=false
+profile_mode=off
+profile_gui=false
+profile_extra_deps=()
+if [[ -f $profile_conf && ${PROFILE_ENABLE:-true} == true ]]; then
+  # The recipe is read in a subshell so a typo in it cannot change this shell,
+  # then handed back as tab-separated fields.
+  profile_state=$(PROFILE_ENABLE=true bash -c '
+    source "$1"
+    source "$2"
+    printf "%s\t%s\t%s\n" "${PROFILE_MODE:-off}" "${PROFILE_GUI:-false}" "${PROFILE_DEPS[*]:-}"
+  ' _ "$here/profile.sh" "$profile_conf")
+  IFS=$'\t' read -r profile_mode profile_gui profile_deps_extra <<<"$profile_state"
+  read -r -a profile_extra_deps <<<"$profile_deps_extra"
+  [[ $profile_mode != off ]] && profile_on=true
+fi
+
+export PROFILE_ENABLE=$profile_on
+if [[ $profile_on == true ]]; then
+  export PROFILE_LIB=$here/profile.sh
+  export PROFILE_LIB_DIR=$here
+  # Instrumented and profile-use objects are single-use; keeping them in the
+  # shared ccache would evict useful entries and never produce a hit.
+  export CCACHE_DISABLE=1
+  log "profiling $PACKAGE: mode=$profile_mode gui=$profile_gui (ccache disabled)"
+fi
+
 install_makedepends
+if [[ $profile_on == true ]]; then
+  # Running the training workload needs the package's runtime dependencies, not
+  # just its build dependencies. BOLT needs clang for its instrumentation
+  # runtime; a GUI workload needs a compositor and a software renderer.
+  profile_deps=()
+  if [[ $profile_mode == *bolt* ]]; then
+    profile_deps+=(clang llvm-bolt file)
+  fi
+  if [[ $profile_gui == true ]]; then
+    # Weston covers the Wayland paths; Xvfb, a small window manager and xdotool
+    # let a workload type into the application and open its dialogs.
+    profile_deps+=(weston mesa dbus xorg-server-xvfb xdotool openbox)
+  fi
+  profile_deps+=("${profile_extra_deps[@]}")
+  mapfile -t runtime_deps < <(srcinfo_field depends)
+  install_deps 'profile dependencies' "${profile_deps[@]}" "${runtime_deps[@]}"
+fi
 
 export SRCDEST=${SRCDEST:-$root/.srcdest}
 mkdir -p "$SRCDEST"
@@ -96,5 +156,18 @@ rm -f "$out/$PACKAGE"-[0-9]*.pkg.tar.zst "$out/$PACKAGE"-debug-*.pkg.tar.zst
 cp -f "${built[@]}" "$out/"
 cp -f PKGBUILD "$out/PKGBUILD.$PACKAGE"
 cp -f .SRCINFO "$out/SRCINFO.$PACKAGE"
+
+# Profiles are build inputs, not package contents, but the counters and BOLT
+# statistics are the only evidence of what the training run actually covered.
+if [[ $profile_on == true && -s $dir/src/.profile/stats.txt ]]; then
+  cp -f "$dir/src/.profile/stats.txt" "$out/PROFILE.$PACKAGE.txt"
+  if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then
+    {
+      printf '### Profile: %s\n\n```\n' "$PACKAGE"
+      cat "$dir/src/.profile/stats.txt"
+      printf '```\n'
+    } >>"$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+  fi
+fi
 
 log "staged $(basename "${built[0]}")"

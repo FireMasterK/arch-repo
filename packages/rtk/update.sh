@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Resolve the latest rtk release and update this package's PKGBUILD.
+# Resolve the latest rtk release and update this PKGBUILD.
 #
-# The release asset is a versioned musl tarball on GitHub; the x86_64 build is
-# the one this repository ships.
+# The package builds from the tagged source tree (the release assets are
+# prebuilt musl binaries, which this repository no longer ships), so the source
+# URL needs only the tag.
 set -euo pipefail
 
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
@@ -22,10 +23,9 @@ release_url=$(curl "${curl_opts[@]}" --head -o /dev/null -w '%{url_effective}' -
   die "rtk: unexpected latest release URL: $release_url"
 version=${BASH_REMATCH[1]}
 
-asset="rtk-x86_64-unknown-linux-musl.tar.gz"
 curl "${curl_opts[@]}" --head -o /dev/null -A "$ua" \
-  "https://github.com/rtk-ai/rtk/releases/download/v${version}/${asset}" ||
-  die "rtk: ${asset} is missing from release v${version}"
+  "https://github.com/rtk-ai/rtk/archive/refs/tags/v${version}.tar.gz" ||
+  die "rtk: no source tarball for v${version}"
 
 current=$(pkgvar "$pkgbuild" pkgver)
 
