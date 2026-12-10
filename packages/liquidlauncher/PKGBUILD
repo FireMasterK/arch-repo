@@ -3,7 +3,7 @@
 
 pkgname=liquidlauncher
 pkgver=0.7.1
-pkgrel=2
+pkgrel=3
 pkgdesc='Custom Minecraft launcher for LiquidBounce'
 arch=('x86_64')
 url='https://liquidbounce.net'

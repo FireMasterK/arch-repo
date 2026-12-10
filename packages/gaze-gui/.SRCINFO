@@ -1,7 +1,7 @@
 pkgbase = gaze-gui
 	pkgdesc = GTK4/Adwaita setup GUI for Gaze
 	pkgver = 0.6.1
-	pkgrel = 1
+	pkgrel = 2
 	url = https://gaze.gundulabs.com
 	arch = x86_64
 	license = GPL-3.0-or-later

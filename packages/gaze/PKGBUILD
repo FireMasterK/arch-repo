@@ -3,7 +3,7 @@
 
 pkgname=gaze
 pkgver=0.6.1
-pkgrel=1
+pkgrel=2
 pkgdesc='Daemon, CLI and PAM integration for Gaze face authentication'
 arch=('x86_64')
 url='https://gaze.gundulabs.com'

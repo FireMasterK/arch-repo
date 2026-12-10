@@ -1,0 +1,3 @@
+libc.so.6	glibc
+libgcc_s.so.1	libgcc
+libm.so.6	glibc

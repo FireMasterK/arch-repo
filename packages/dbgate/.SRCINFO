@@ -1,7 +1,7 @@
 pkgbase = dbgate
 	pkgdesc = Database manager for MySQL, PostgreSQL, SQL Server, MongoDB, SQLite and others
 	pkgver = 7.3.7
-	pkgrel = 2
+	pkgrel = 3
 	url = https://www.dbgate.io/
 	arch = x86_64
 	license = GPL-3.0-or-later
