@@ -18,6 +18,10 @@ SMOKE_WINDOW_PATTERN=''
 SMOKE_PROCESS_PATTERN=''
 SMOKE_EXPECT_OUTPUT=''
 SMOKE_CMD=()
+# Runs before the package is installed, for packages whose dependencies do not
+# come from the Arch repositories (a non-Arch kernel, say) and so need their
+# repository configured before pacman can resolve `Depends On`.
+SMOKE_PRE_CMD=()
 # Extra arguments for Weston. The headless backend only advertises a wl_seat
 # with --fake-seat, which clients that preflight the seat (GitComet) require.
 SMOKE_WESTON_ARGS=()
@@ -254,6 +258,12 @@ pkgfile=$(find_package_file "$PACKAGE")
 pacman-key --init >/dev/null 2>&1
 pacman-key --populate archlinux >/dev/null 2>&1
 pacman -Syu --noconfirm --needed >/dev/null || fail 'failed to update the Arch container'
+
+if ((${#SMOKE_PRE_CMD[@]})); then
+  log 'running pre-install setup'
+  timeout "$SMOKE_TIMEOUT" "${SMOKE_PRE_CMD[@]}" >"$SMOKE_LOG_DIR/pre.log" 2>&1 ||
+    fail "pre-install setup failed; see pre.log"
+fi
 
 if [[ $SMOKE_WAYLAND == true ]]; then
   log 'installing headless Wayland test tools'

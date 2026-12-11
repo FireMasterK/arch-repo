@@ -212,6 +212,7 @@ PROFILE_GUI=true
 PROFILE_GUI_SECONDS=90
 PROFILE_CMD_SECONDS=120
 PROFILE_DEPS=(hunspell-en_us)   # extra packages, training only
+PROFILE_BOLT_PROBES=('"$1" ls /usr/lib >/dev/null')   # must still work after BOLT
 ```
 
 `scripts/build-package.sh` installs the profiling tools (`clang`, `llvm-bolt`,
@@ -225,7 +226,7 @@ calls the helpers in `scripts/profile.sh`:
 | `profile_pgo_prepare` | `build()` | starts a fresh PGO run |
 | `profile_train <pgo\|bolt>` | `build()`, BOLT | runs `profile-train.sh` |
 | `profile_pgo_finish` | `build()` | merges the profile and checks that it landed |
-| `profile_bolt_apply <pkgdir> <bin>` | `package()` | instruments, trains, rewrites |
+| `profile_bolt_apply <pkgdir> <bin>` | `package()` | instruments, trains, rewrites, verifies |
 
 `build()` compiles the package three times: an instrumented pass, the training
 workload, then a `-fprofile-use` pass. `package()` then instruments the
@@ -299,6 +300,29 @@ runs PGO only for that reason: a BOLT pass driven by a real profile rewrites the
 The first build looked healthy only because the workload had produced almost no
 profile (0.5% of functions); always train with something that executes real work
 before trusting a "BOLT applied" line.
+
+The third failure mode is the subtlest, and it is a linker interaction rather
+than a reordering problem. Arch's `-fno-plt` makes the compiler emit
+`call *foo@GOTPCREL(%rip)`; the linker relaxes that into a direct call by
+keeping the 6-byte encoding and spending an extra byte on a prefix
+(`rex / call / disp32`), and the relocation that stays behind reads
+`R_X86_64_PC32`. BOLT patches a PC32 displacement assuming the usual
+`opcode, disp32` shape, so on those calls it writes the displacement over the
+opcode and measures it from one byte short. The result loads, prints its
+version, and jumps into the middle of an instruction the first time one of
+those calls runs - `rtk ls` did it whenever a listing was long enough to
+truncate. Calls that carry `R_X86_64_PLT32` (an ordinary direct call padded with
+the same prefix for alignment) are patched correctly, which is why the crash
+looked like a reordering bug in one code path.
+
+`profile_prepare` therefore drops `-fno-plt` from `CFLAGS`/`CXXFLAGS` for a
+BOLT build, and `scripts/bolt-reloc-audit.py` checks every rewrite against the
+relocation table of the binary it was made from; a rewrite with a corrupted
+call site is rolled back the same way one that fails to start is. Precompiled
+compiler-rt bitcode still carries the pattern (u128 division, for instance), so
+the audit can reject a rewrite even with the flag gone - `kache-engine` keeps
+its PGO build that way.
+
 
 ## Removing a package
 

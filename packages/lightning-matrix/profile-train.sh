@@ -345,6 +345,70 @@ scroll_room() {
   profile_ui_pause
 }
 
+# navigate_switcher
+# The quick switcher's own navigation, which opening a room by name never
+# reaches: open_room types a name and presses Enter, so it only ever touches the
+# first row of the list. Here the list is driven with the bindings the switcher
+# documents for its dialogs — Ctrl+J/Ctrl+K step the highlight while the query
+# keeps focus, the arrows and Page Up/Page Down move it in the list, Ctrl+Home
+# and Ctrl+End jump to the ends, and Tab/Shift+Tab jump between the ROOMS,
+# PEOPLE and SPACES sections. That runs the result model's section map, the
+# scroll-into-view path and the row clamping at both ends of the list.
+navigate_switcher() {
+  local _
+  profile_ui_keys ctrl+k
+  profile_ui_pause 2
+  # One letter matches rows in more than one section, so there is a list to step
+  # through and section starts to jump between.
+  profile_ui_type e
+  profile_ui_pause 2
+  profile_ui_shot switcher-filter
+  for _ in 1 2 3; do
+    profile_ui_keys ctrl+j
+    profile_ui_pause
+  done
+  for _ in 1 2; do
+    profile_ui_keys ctrl+k
+    profile_ui_pause
+  done
+  profile_ui_keys Down Down Up
+  profile_ui_pause
+  profile_ui_keys Page_Down Page_Up
+  profile_ui_pause
+  # Ctrl+End/Ctrl+Home select the last and first rows, the two ends where the
+  # clamping in selectRow() has work to do.
+  profile_ui_keys ctrl+End ctrl+Home
+  profile_ui_pause
+  profile_ui_keys Tab Tab shift+Tab
+  profile_ui_pause
+  profile_ui_shot switcher-navigation
+  profile_ui_keys Escape
+  profile_ui_pause 2
+
+  # Command mode is the same popup with a second list: the action rows instead
+  # of the room rows, filtered on the labels and keywords of the actions. The
+  # stray Backspaces at the end empty the query, which is the key that leaves
+  # command mode again, and Escape closes the popup from there.
+  profile_ui_keys ctrl+shift+k
+  profile_ui_pause 2
+  profile_ui_type 'them'
+  profile_ui_pause 2
+  profile_ui_shot switcher-command
+  for _ in 1 2 3; do
+    profile_ui_keys ctrl+j
+    profile_ui_pause
+  done
+  profile_ui_keys ctrl+k
+  profile_ui_pause
+  for _ in 1 2 3 4 5; do
+    profile_ui_keys BackSpace
+    profile_ui_pause
+  done
+  profile_ui_shot switcher-command-left
+  profile_ui_keys Escape
+  profile_ui_pause 2
+}
+
 driver_client() {
   prefill_homeserver
   profile_ui_launch "$bin" --backend=rust || return 1
@@ -399,6 +463,9 @@ driver_client() {
   open_room direct
   profile_ui_shot room-direct
   scroll_room 2
+
+  # Navigation inside the quick switcher itself, and its command mode.
+  navigate_switcher
 
   # Find in the loaded timeline (Ctrl+F), then step through the matches.
   profile_ui_keys ctrl+f

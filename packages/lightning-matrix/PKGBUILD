@@ -27,6 +27,7 @@ depends=(
   zlib
 )
 makedepends=(
+  clang
   cmake
   gst-plugins-bad
   gst-plugins-base
@@ -74,12 +75,26 @@ fi
 # with mold. -march=native and -march=znver* are avoided on purpose: the
 # package is built on GitHub's Azure runners (Skylake/EPYC), so `native` would
 # silently target the wrong microarchitecture.
+_bolt=false
+if declare -F profile_bolt_enabled >/dev/null && profile_bolt_enabled; then
+  _bolt=true
+fi
 _cflags=(
   -march=x86-64-v3 -mtune=generic -O3 -pipe
-  -fno-plt -fexceptions
+  -fexceptions
   -Wp,-D_FORTIFY_SOURCE=3 -Wformat -Werror=format-security
   -fstack-clash-protection -fcf-protection
 )
+# -fno-plt makes clang call external functions through the GOT
+# (call *foo@GOTPCREL), and mold relaxes that call into a direct one while
+# keeping its six-byte encoding by prepending a 0x40 REX prefix. BOLT reads such
+# a call as starting at the prefix, so its relocation pass writes the new
+# displacement one byte early and overwrites the 0xe8 opcode (see
+# scripts/bolt-reloc-audit.py). Plain builds keep the flag; a BOLT build drops
+# it so the linker has no relaxed GOTPCREL call to preserve.
+if [[ $_bolt == false ]]; then
+  _cflags+=(-fno-plt)
+fi
 _cxxflags=("${_cflags[@]}" -Wp,-D_GLIBCXX_ASSERTIONS)
 _ldflags=(
   -Wl,-O1 -Wl,--sort-common -Wl,--as-needed
@@ -92,16 +107,24 @@ _ldflags=(
 # BOLT is only requested for profiled builds, so plain builds keep the packed
 # relocations and profiled ones trade ~48 KiB of relocation table for working
 # code layout.
-if declare -F profile_bolt_enabled >/dev/null && profile_bolt_enabled; then
-  _ldflags+=(-Wl,-z,nopack-relative-relocs)
+#
+# --emit-relocs is what puts llvm-bolt in relocation mode. Without it BOLT
+# rewrites in place, cannot move functions between sections, and the only
+# layout it can improve is the block order inside each one — on a 271 MiB Qt
+# client that is not worth the pass.
+if [[ $_bolt == true ]]; then
+  _ldflags+=(-Wl,-z,nopack-relative-relocs -Wl,--emit-relocs)
 else
   _ldflags+=(-Wl,-z,pack-relative-relocs)
 fi
 # LTO for the C++/Qt tree, like a stock Arch build. It stays out of the CFLAGS
 # cargo sees: the cc crate compiles aws-lc and the bundled SQLite into the Rust
-# archive, and GCC LTO IR there would need -flto on cargo's own link steps as
+# archive, and LTO bitcode there would need -flto on cargo's own link steps as
 # well. Cargo already runs fat LTO over the SDK itself (rust/Cargo.toml).
-_lto=(-flto=auto)
+#
+# clang's spelling of gcc's -flto=auto is ThinLTO: the same per-function
+# summaries, linked in parallel by mold, instead of one whole-program job.
+_lto=(-flto=thin)
 # Same CPU baseline for the Rust SDK. `-fuse-ld=mold` only affects the
 # executables rustc links itself (build scripts and proc macros); the SDK is a
 # static library the C++ link consumes.
@@ -135,8 +158,13 @@ _lightning_build() {
 
   # The install type is left at its default "development": Arch packages are
   # updated by pacman, so the bundled updater must never replace files itself.
+  # The compilers are named explicitly because build/ is reused between the
+  # instrumented and the profile-use pass, and CMake caches whichever compiler
+  # configured it first.
   cmake -S "$srcdir/$_upstream" -B build -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_C_COMPILER=clang \
+    -DCMAKE_CXX_COMPILER=clang++ \
     -DCMAKE_C_FLAGS="$cflags" \
     -DCMAKE_CXX_FLAGS="$cxxflags" \
     -DCMAKE_EXE_LINKER_FLAGS="$ldflags" \
@@ -149,7 +177,7 @@ _lightning_build() {
     -DLIGHTNING_ARTIFACT_KIND=release \
     -DLIGHTNING_ENABLE_WEBRTC=ON \
     -DLIGHTNING_REQUIRE_WEBRTC=ON \
-    -DLIGHTNING_REQUIRE_QT_SVG=ON
+    -DLIGHTNING_REQUIRE_QT_SVG=ON || return 1
 
   # The Rust backend pulls in C libraries it compiles itself (aws-lc for rustls,
   # SQLite for matrix-sdk). rustc copies their objects into
@@ -158,16 +186,19 @@ _lightning_build() {
   # aws_lc_0_*_*/sqlite3_* references. Build the Rust library on its own and
   # re-index it before the rest of the tree is linked.
   rustlib=build/rust/release/libmatrix_client_rust.a
-  cmake --build build --target matrix-client-rust-build
-  ranlib "$rustlib"
+  cmake --build build --target matrix-client-rust-build || return 1
+  ranlib "$rustlib" || return 1
 
-  cmake --build build
+  cmake --build build || return 1
 
   # The training workload runs the installed client so the QML resources and
-  # the desktop integration live at their final paths.
+  # the desktop integration live at their final paths. Every step returns
+  # explicitly: a trailing `if` would report success for a failed compile and
+  # disable the fallback that build() runs after a broken profile-use pass.
   if [[ $stage == generate ]]; then
-    DESTDIR="$PROFILE_ROOT" cmake --install build --prefix /usr
+    DESTDIR="$PROFILE_ROOT" cmake --install build --prefix /usr || return 1
   fi
+  return 0
 }
 
 build() {
@@ -177,6 +208,10 @@ build() {
   # get the same optimisation flags. PGO stays out of these variables on
   # purpose: cargo's objects are a prebuilt archive, and instrumenting them
   # would either bloat the shipped library or require a second cargo build.
+  # The compiler matches the one CMake uses for the Qt half, so the two halves
+  # of the binary are built by the same toolchain.
+  export CC=clang
+  export CXX=clang++
   export CFLAGS="${_cflags[*]}"
   export CXXFLAGS="${_cxxflags[*]}"
   export LDFLAGS="${_ldflags[*]}"

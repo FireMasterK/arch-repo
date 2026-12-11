@@ -62,13 +62,19 @@ prepare() {
 }
 
 # The LTO adapter links against the shared LLVM SDK, so the build needs
-# llvm-config and a C++17 compiler even though the linker itself is Rust.
+# llvm-config and a C++17 compiler even though the linker itself is Rust. Both
+# compilers are clang: the adapter and the small C shim in
+# crates/bald-x86-features then come from the same LLVM that builds the Rust.
 export LLVM_CONFIG=/usr/bin/llvm-config
+export CC=clang
 export CXX=clang++
 
 # _cargo_build <plain|generate|use>
+# Every step reports its own status: build() falls back to a plain build when
+# the profile-use pass fails, and a function whose last statement is a false
+# `if` would report success for a failed compile.
 _cargo_build() {
-  local stage=$1
+  local stage=$1 rc=0
   local rustflags="${_rustflags[*]}"
   local -a pkgs=()
   local bin
@@ -78,7 +84,7 @@ _cargo_build() {
   for bin in "${_bins[@]}"; do
     pkgs+=(-p "$bin")
   done
-  RUSTFLAGS="$rustflags" cargo build --release --locked "${pkgs[@]}"
+  RUSTFLAGS="$rustflags" cargo build --release --locked "${pkgs[@]}" || return 1
 
   # BOLT's instrumentation needs relocation entries for every function it
   # rewrites, and only the final link has to keep them. Asking for them on
@@ -95,9 +101,10 @@ _cargo_build() {
     for bin in "${_bins[@]}"; do
       RUSTFLAGS="$rustflags" cargo rustc --release --locked \
         -p "$bin" --bin "$bin" -- \
-        -C link-arg=-Wl,--emit-relocs -C link-arg=-no-pie
+        -C link-arg=-Wl,--emit-relocs -C link-arg=-no-pie || rc=$?
     done
   fi
+  return "$rc"
 }
 
 # _install_tree <destdir>

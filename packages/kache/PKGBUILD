@@ -5,14 +5,20 @@
 
 pkgname=kache
 pkgver=2.5.1
-pkgrel=2
+pkgrel=3
 pkgdesc='Zero-copy, content-addressed build cache for Rust, C/C++ and CUDA'
 arch=('x86_64')
 url='https://github.com/kunobi-ninja/kache'
 license=('Apache-2.0')
 depends=('gcc-libs' 'glibc')
 makedepends=('cargo' 'clang' 'llvm' 'mold' 'rust')
-options=('!debug')
+# Arch's LTOFLAGS add -flto=auto to CFLAGS. That reaches the cc crate's C code
+# (zstd, ring, SQLite, blake3), and with clang it produces LLVM bitcode that the
+# gcc driver cargo links its build scripts with cannot read: the link fails with
+# "undefined symbol: ZSTD_createCDict" for every function in those archives.
+# Cargo already runs fat LTO over the workspace itself (Cargo.toml), so
+# makepkg's LTO is switched off for this package.
+options=('!debug' '!lto')
 
 # Optional PGO + BOLT build. scripts/build-package.sh exports PROFILE_LIB and
 # PROFILE_ENABLE when it runs a profiled build; a plain makepkg never sources
@@ -59,7 +65,9 @@ _cargo_build() {
   # Upstream's release profile strips symbols, which both hides the names BOLT
   # needs and makes mold reject --emit-relocs ("--strip-all may not be used
   # with --emit-relocs"). makepkg strips the package afterwards anyway.
-  CARGO_PROFILE_RELEASE_STRIP=false \
+  # CC/CXX point the cc crate's C code at clang, so anything cargo compiles
+  # itself comes from the same LLVM that builds the Rust.
+  CC=clang CXX=clang++ CARGO_PROFILE_RELEASE_STRIP=false \
     RUSTFLAGS="$rustflags" cargo build --release --locked --bins
 }
 
@@ -99,6 +107,13 @@ build() {
   cd "$_upstream"
 
   if declare -F profile_pgo_enabled >/dev/null && profile_pgo_enabled; then
+    # makepkg keeps the extracted srcdir between builds, and the C libraries the
+    # cc crate compiles (zstd, ring, SQLite, blake3) are cached in target/ by
+    # their build scripts: a reused tree that switches compiler or flags ends up
+    # linking Rust objects against archives built by the other toolchain. A
+    # profiled build always starts from a clean target.
+    rm -rf target
+
     profile_pgo_prepare
     if _cargo_build generate && _install_tree "$PROFILE_ROOT" &&
       profile_train pgo && profile_pgo_finish; then

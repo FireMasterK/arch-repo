@@ -10,7 +10,7 @@
 
 pkgname=rtk
 pkgver=1.3.0
-pkgrel=3
+pkgrel=5
 pkgdesc='CLI proxy that reduces LLM token consumption by 60-90% on common dev commands'
 arch=('x86_64')
 url='https://github.com/rtk-ai/rtk'
@@ -18,7 +18,7 @@ url='https://github.com/rtk-ai/rtk'
 # ships alongside as LICENSE-ENGINE.
 license=('Apache-2.0' 'BUSL-1.1')
 depends=('gcc-libs' 'glibc')
-makedepends=('cargo' 'clang' 'gcc' 'llvm' 'mold' 'rust')
+makedepends=('cargo' 'clang' 'llvm' 'mold' 'rust')
 conflicts=('rtk-bin')
 options=('!debug' '!lto')
 
@@ -53,17 +53,25 @@ sha256sums=('7274c2ba24075b7271c35e959027af6cb9ed36aecaf1ef6adba7ffdae5fe2f91')
 # Apache-2.0 edition (`--no-default-features`) is a separate package upstream.
 #
 # _cargo_build <plain|generate|use>
+# Every step reports its own status: build() falls back to a plain build when
+# the profile-use pass fails, and a function whose last statement is a false
+# `if` would report success for a failed compile.
 _cargo_build() {
-  local stage=$1
+  local stage=$1 rc=0
   local rustflags="${_rustflags[*]}"
   if [[ $stage != plain ]] && declare -F profile_rustflags >/dev/null; then
     rustflags+=" $(profile_rustflags "$stage")"
   fi
   # Upstream's release profile sets `strip = true`, which hides the names BOLT
   # needs and makes mold reject --emit-relocs. makepkg strips the package
-  # afterwards anyway.
-  CARGO_PROFILE_RELEASE_STRIP=false \
-    RUSTFLAGS="$rustflags" cargo build --release --locked -p rtk
+  # afterwards anyway. CC/CXX point the cc crate (SQLite, through rusqlite's
+  # bundled feature) at clang, the compiler rustc itself is built on.
+  #
+  # The C code deliberately keeps makepkg's -fno-plt: profile.sh removes it for
+  # a BOLT build, because mold then relaxes every GOT-indirect call into a
+  # prefix-padded one that BOLT mis-patches. See _profile_drop_no_plt.
+  CC=clang CXX=clang++ CARGO_PROFILE_RELEASE_STRIP=false \
+    RUSTFLAGS="$rustflags" cargo build --release --locked -p rtk || return 1
 
   # BOLT's instrumentation needs relocation entries for every function it
   # rewrites, and only the final link has to keep them: in RUSTFLAGS the flag
@@ -74,10 +82,11 @@ _cargo_build() {
   # is trained, not shipped, so it is linked once and left alone.
   if declare -F profile_bolt_enabled >/dev/null && profile_bolt_enabled &&
     [[ $stage != generate ]]; then
-    CARGO_PROFILE_RELEASE_STRIP=false RUSTFLAGS="$rustflags" \
+    CC=clang CXX=clang++ CARGO_PROFILE_RELEASE_STRIP=false RUSTFLAGS="$rustflags" \
       cargo rustc --release --locked -p rtk --bin rtk -- \
-      -C link-arg=-Wl,--emit-relocs -C link-arg=-no-pie
+      -C link-arg=-Wl,--emit-relocs -C link-arg=-no-pie || rc=$?
   fi
+  return "$rc"
 }
 
 # _install_tree <destdir>

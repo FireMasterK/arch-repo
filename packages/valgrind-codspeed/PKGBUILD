@@ -9,7 +9,7 @@ arch=('x86_64')
 url='https://github.com/CodSpeedHQ/valgrind-codspeed'
 license=('GPL-2.0-or-later')
 depends=('glibc' 'perl' 'debuginfod')
-makedepends=('cmake' 'docbook-xsl' 'libxslt' 'gdb' 'mold')
+makedepends=('clang' 'cmake' 'docbook-xsl' 'libxslt' 'gdb' 'mold')
 checkdepends=('procps-ng')
 provides=('valgrind')
 conflicts=('valgrind')
@@ -20,10 +20,19 @@ options=('!emptydirs' '!strip' '!lto')
 # baseline instead of -march=native so the package stays portable, and linked
 # with mold. Valgrind's own build adds -Werror; the flags below are clean in
 # that setup.
+#
+# clang is the compiler, matching the Rust packages' LLVM backend, and mold
+# performs the LTO that --enable-lto asks for.
 _cflags=(
   -march=x86-64-v3 -mtune=generic -O3 -pipe
   -fno-plt -fexceptions
-  -Wp,-D_FORTIFY_SOURCE=3 -Wformat -Werror=format-security
+  # No -D_FORTIFY_SOURCE: valgrind compiles each tool with -nodefaultlibs (no
+  # libc at all) and appends -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 for those
+  # files, but clang emits a macro its driver was given twice in reverse order,
+  # so its -D0 never wins over a -D3 from CFLAGS. The fortified tool objects
+  # then call __vprintf_chk, which nothing in a -nodefaultlibs link provides.
+  # The rest of CachyOS' hardening flags are kept.
+  -Wformat -Werror=format-security
   -fstack-clash-protection -fcf-protection
 )
 _cxxflags=("${_cflags[@]}" -Wp,-D_GLIBCXX_ASSERTIONS)
@@ -79,12 +88,15 @@ build() {
     -DCAPSTONE_BUILD_TESTS=OFF \
     -DCMAKE_INSTALL_LIBDIR=lib \
     -DCMAKE_INSTALL_PREFIX="$srcdir/capstone-static" \
+    -DCMAKE_C_COMPILER=clang \
     -DCMAKE_C_FLAGS="-march=x86-64-v3 -mtune=generic -O3 -fno-stack-protector -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -fPIC"
   cmake --build capstone-build
   cmake --install capstone-build
 
   cd "$_upstream"
 
+  export CC=clang
+  export CXX=clang++
   export CFLAGS="${_cflags[*]}"
   export CXXFLAGS="${_cxxflags[*]}"
   export LDFLAGS="${_ldflags[*]}"

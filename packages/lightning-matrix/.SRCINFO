@@ -5,6 +5,7 @@ pkgbase = lightning-matrix
 	url = https://www.lightning-matrix.org/
 	arch = x86_64
 	license = GPL-3.0-or-later
+	makedepends = clang
 	makedepends = cmake
 	makedepends = gst-plugins-bad
 	makedepends = gst-plugins-base

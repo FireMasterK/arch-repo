@@ -5,7 +5,7 @@
 _pkgname=gnome-text-editor
 pkgname=${_pkgname}-without-save-dialog
 pkgver=51.0
-pkgrel=4
+pkgrel=5
 pkgdesc='Simple text editor for the GNOME desktop, without the save dialog on close'
 arch=('x86_64')
 url='https://apps.gnome.org/TextEditor/'
@@ -27,6 +27,7 @@ depends=(
 # up with pkg-config are repeated here (as the other source packages do).
 makedepends=(
   appstream
+  clang
   dconf
   editorconfig-core-c
   glib2
@@ -63,6 +64,10 @@ fi
 # with mold. -march=native and -march=znver* are avoided on purpose: the
 # package is built on GitHub's Azure runners (Skylake/EPYC), so `native` would
 # silently target the wrong microarchitecture.
+#
+# clang is the compiler here: the same LLVM backend rustc uses for the Rust
+# packages in this repository, which makes the PGO counters a single format
+# (see profile.conf) and lets mold do the LTO itself.
 _cflags=(
   -march=x86-64-v3 -mtune=generic -O3 -pipe
   -fno-plt -fexceptions
@@ -71,10 +76,23 @@ _cflags=(
 )
 _ldflags=(
   -Wl,-O1 -Wl,--sort-common -Wl,--as-needed
-  -Wl,-z,relro -Wl,-z,now -Wl,-z,pack-relative-relocs
+  -Wl,-z,relro -Wl,-z,now
   -fuse-ld=mold
 )
-_lto=(-flto=auto)
+# Packed relative relocations are the default on Arch, but BOLT's ELF writer
+# does not understand DT_RELR: it drops the RELRSZ tag, the dynamic table ends
+# up shifted and the result dies in ld.so before main(). Plain builds keep the
+# packed relocations; profiled ones trade a few KiB of relocation table for a
+# binary that starts.
+if declare -F profile_bolt_enabled >/dev/null && profile_bolt_enabled; then
+  _ldflags+=(-Wl,-z,nopack-relative-relocs)
+else
+  _ldflags+=(-Wl,-z,pack-relative-relocs)
+fi
+# gcc's -flto=auto spreads the LTO over the jobserver; clang's equivalent is
+# ThinLTO, which keeps the per-function summaries that the link step can then
+# parallelise (mold does).
+_lto=(-flto=thin)
 
 _upstream="${_pkgname}-${pkgver}"
 
@@ -106,18 +124,24 @@ _gte_build() {
   # from a previous flag set, which `meson setup` would silently reuse.
   rm -rf build
 
-  CFLAGS="$cflags" LDFLAGS="$ldflags" meson setup build \
+  # meson takes the compiler from CC, and the compiler is part of the build
+  # directory's identity, so a reused tree cannot silently keep gcc. Each step
+  # returns explicitly: a trailing `if` would make the function report success
+  # even when the compile below it failed, and the fallback that build() runs
+  # for a broken profile-use pass would never fire.
+  CC=clang CFLAGS="$cflags" LDFLAGS="$ldflags" meson setup build \
     --prefix=/usr \
     --buildtype=plain \
     --wrap-mode=nodownload \
-    -Dbugreport_url='https://github.com/FireMasterK/arch-repo/issues'
-  meson compile -C build
+    -Dbugreport_url='https://github.com/FireMasterK/arch-repo/issues' || return 1
+  meson compile -C build || return 1
 
   # The training workload runs the installed application, not the build-tree
   # one: it needs the GSettings schema and resources at their final paths.
   if [[ $stage == generate ]]; then
-    DESTDIR="$PROFILE_ROOT" meson install -C build --no-rebuild
+    DESTDIR="$PROFILE_ROOT" meson install -C build --no-rebuild || return 1
   fi
+  return 0
 }
 
 build() {

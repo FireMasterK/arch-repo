@@ -26,6 +26,7 @@
 #   PROFILE_UI_SCREEN  Xvfb geometry for interactive sessions
 #   PROFILE_BOLT_ARGS  extra llvm-bolt options for executables
 #   PROFILE_BOLT_SO_ARGS  extra llvm-bolt options for shared objects
+#   PROFILE_BOLT_PROBES  shell snippets a rewritten binary must still pass
 #
 # The build driver sets PROFILE_ENABLE. Without it this file stays inert, so a
 # plain `makepkg` or `makepkg --printsrcinfo` behaves exactly as before.
@@ -76,6 +77,9 @@ profile_defaults() {
       -dyno-stats
     )
   fi
+  if ! declare -p PROFILE_BOLT_PROBES >/dev/null 2>&1; then
+    PROFILE_BOLT_PROBES=()
+  fi
 }
 
 profile_enabled() { [[ ${PROFILE_MODE:-off} != off ]]; }
@@ -102,6 +106,7 @@ profile_prepare() {
   profile_build_term
   if profile_bolt_enabled; then
     profile_build_bolt_runtime
+    _profile_drop_no_plt
   fi
   _PROFILE_PREPARED=true
   profile_log "mode=${PROFILE_MODE} cc=${PROFILE_CC} dir=${PROFILE_DIR}"
@@ -122,11 +127,16 @@ profile_pgo_prepare() {
 profile_build_term() {
   [[ -x ${PROFILE_TERM_SO:-} ]] && return 0
   PROFILE_TERM_SO=$PROFILE_DIR/profile-term.so
-  if ! command -v gcc >/dev/null; then
-    profile_warn 'gcc is missing; GUI training cannot flush profiles on SIGTERM'
+  # The helper only has to turn SIGTERM into exit(0), so it is built with the
+  # same compiler the package uses when that one is present: a package that
+  # builds with clang should not need gcc installed just for this.
+  local cc=${PROFILE_CC:-gcc}
+  command -v "$cc" >/dev/null || cc=gcc
+  if ! command -v "$cc" >/dev/null; then
+    profile_warn 'no C compiler; GUI training cannot flush profiles on SIGTERM'
     return 1
   fi
-  if ! gcc -shared -fPIC -O2 -o "$PROFILE_TERM_SO" \
+  if ! "$cc" -shared -fPIC -O2 -o "$PROFILE_TERM_SO" \
     "$PROFILE_LIB_DIR/profile-term.c" >>"$PROFILE_DIR/logs/helpers.log" 2>&1; then
     profile_warn 'could not build the profile exit helper'
     PROFILE_TERM_SO=''
@@ -161,6 +171,37 @@ profile_build_bolt_runtime() {
   profile_log 'built the clang BOLT instrumentation runtime'
 }
 
+# _profile_drop_no_plt
+# With -fno-plt the compiler emits `call *foo@GOTPCREL(%rip)` (an `ff 15`
+# indirect call through the GOT), which the linker relaxes into a direct call by
+# keeping the 6-byte form and spending a prefix byte on it: mold writes
+# `rex / call / disp32`. The relocation that stays behind then reads
+# R_X86_64_PC32, and BOLT patches a PC32 displacement by writing it at the
+# instruction's second byte, assuming the usual `opcode, disp32` shape. On the
+# relaxed call that second byte is the opcode, so every such call BOLT rewrites
+# loses its opcode and its displacement is computed one byte short: the binary
+# loads, runs, and jumps into the middle of an instruction as soon as one of
+# those calls executes. Prefix-padded calls that carry R_X86_64_PLT32 (assembler
+# alignment padding on an ordinary direct call) are patched correctly, so the
+# trip is specific to the GOT-indirect form.
+#
+# Dropping -fno-plt makes the compiler emit an ordinary PLT32 call, which the
+# linker turns into a plain 5-byte `e8` and BOLT patches correctly. Rust code is
+# unaffected (rustc does not use -fno-plt); precompiled compiler-rt bitcode still
+# carries the pattern, which is what scripts/bolt-reloc-audit.py catches.
+_profile_drop_no_plt() {
+  local var value
+  for var in CFLAGS CXXFLAGS; do
+    value=${!var-}
+    [[ $value == *-fno-plt* ]] || continue
+    # shellcheck disable=SC2206
+    local -a flags=(${value//-fno-plt/})
+    printf -v "$var" '%s' "${flags[*]}"
+    export "${var?}"
+    profile_log "dropped -fno-plt from $var: BOLT mis-patches prefix-padded calls"
+  done
+}
+
 # profile_cflags <generate|use>
 # Prints the compiler flags for the requested PGO stage.
 profile_cflags() {
@@ -168,7 +209,7 @@ profile_cflags() {
   if [[ ${PROFILE_CC:-gcc} == clang ]]; then
     case $stage in
     generate) printf '%s\n' "-fprofile-generate=$PROFILE_DIR" ;;
-    use) printf '%s\n' "-fprofile-instr-use=$PROFILE_DIR/merged.profdata -fno-reorder-blocks-and-partition -Wno-profile-instr-unprofiled -Wno-profile-instr-out-of-date" ;;
+    use) printf '%s\n' "-fprofile-instr-use=$PROFILE_DIR/merged.profdata -Wno-profile-instr-unprofiled -Wno-profile-instr-out-of-date" ;;
     *) return 0 ;;
     esac
     return 0
@@ -203,7 +244,7 @@ profile_ldflags() {
   if [[ ${PROFILE_CC:-gcc} == clang ]]; then
     case $stage in
     generate) out="-fprofile-generate=$PROFILE_DIR" ;;
-    use) out="-fprofile-instr-use=$PROFILE_DIR/merged.profdata -fno-reorder-blocks-and-partition" ;;
+    use) out="-fprofile-instr-use=$PROFILE_DIR/merged.profdata" ;;
     *) return 0 ;;
     esac
   else
@@ -670,12 +711,61 @@ _profile_binary_runs() {
   timeout "${PROFILE_BOLT_VERIFY_TIMEOUT:-30}" "$bin" --version >/dev/null 2>&1
 }
 
+# _profile_binary_probes <path>
+# Runs the snippets in PROFILE_BOLT_PROBES against a rewritten binary. `--version`
+# only proves that the entry point and constructors survived; profile-guided
+# block reordering can also corrupt a specific code path (a jump table, a lazy
+# initialiser) that the measured workload never visits, and such a binary starts
+# and reports its version perfectly. A package that has one of those paths lists
+# it here, and a probe that fails rolls the rewrite back. Each entry runs under
+# `bash -c`, so it can build its own fixture; the binary under test is $1.
+_profile_binary_probes() {
+  local bin=$1 probe
+  ((${#PROFILE_BOLT_PROBES[@]})) || return 0
+  for probe in "${PROFILE_BOLT_PROBES[@]}"; do
+    if ! ( cd "${TMPDIR:-/tmp}" &&
+      timeout "${PROFILE_BOLT_VERIFY_TIMEOUT:-30}" bash -c "$probe" _ "$bin" ) \
+      >>"$PROFILE_DIR/logs/bolt-probes.log" 2>&1; then
+      profile_warn "probe failed after the rewrite: $probe"
+      return 1
+    fi
+  done
+  return 0
+}
+
+# _profile_bolt_audit <pre-bolt binary> <rewritten binary> <label>
+# Compares the rewrite with the binary it was made from and fails when BOLT
+# patched a call's displacement over its opcode. See
+# scripts/bolt-reloc-audit.py for what that means and how it is detected. A
+# missing python or an unreadable pair is not a reason to drop the optimisation,
+# so those cases only warn.
+_profile_bolt_audit() {
+  local before=$1 after=$2 label=$3 rc=0 report
+  local audit=$PROFILE_LIB_DIR/bolt-reloc-audit.py
+  if [[ ! -r $audit ]] || ! command -v python3 >/dev/null; then
+    return 0
+  fi
+  report=$(python3 "$audit" "$before" "$after" 2>&1) || rc=$?
+  printf '%s\n' "$report" >>"$PROFILE_DIR/logs/bolt-audit.log"
+  case $rc in
+    0) return 0 ;;
+    1)
+      printf '%s\n' "$report" | sed 's/^/    /' >&2
+      return 1
+      ;;
+    *)
+      profile_warn "could not audit the $label rewrite; keeping it as built"
+      return 0
+      ;;
+  esac
+}
+
 # profile_bolt_apply <pkgdir> <package-relative binary>...
 # Instruments the installed binaries, runs the training workload against the
 # package tree, then rewrites each binary with its merged profile. A target
-# whose training produced no data is restored untouched, and a rewrite that no
-# longer starts is rolled back, so a failed BOLT run can only cost build time,
-# never a broken package.
+# whose training produced no data is restored untouched, and a rewrite that
+# fails the start check or a PROFILE_BOLT_PROBES probe is rolled back, so a
+# failed BOLT run can only cost build time, never a broken package.
 profile_bolt_apply() {
   local pkgdir=$1
   shift
@@ -819,14 +909,25 @@ profile_bolt_apply() {
     fi
     if ( cd "$work" && llvm-bolt "orig/$id" -data "fdata/$id.merged" \
       -o "out/$id" "${args[@]}" ) >>"$work/optimize-$id.log" 2>&1; then
+      # A rewrite can be silently wrong in a way `--version` cannot see: if the
+      # link relaxed a call into a prefix-padded instruction, BOLT writes its
+      # displacement over the opcode, and the result only crashes when that
+      # particular call is executed. The audit compares the rewrite against the
+      # binary it was made from and a corrupted rewrite is never installed.
+      if [[ ${PROFILE_BOLT_VERIFY:-true} == true ]] &&
+        ! _profile_bolt_audit "$work/orig/$id" "$work/out/$id" "$rel"; then
+        profile_warn "the optimised $rel has corrupted call sites; keeping the build it was made from"
+        continue
+      fi
       if ! _profile_replace "$work/out/$id" "$bin"; then
         profile_warn "could not install the optimised $rel"
         continue
       fi
-      if [[ ${PROFILE_BOLT_VERIFY:-true} == true ]] && ! _profile_binary_runs "$bin"; then
+      if [[ ${PROFILE_BOLT_VERIFY:-true} == true ]] &&
+        { ! _profile_binary_runs "$bin" || ! _profile_binary_probes "$bin"; }; then
         _profile_replace "$work/orig/$id" "$bin" ||
           profile_warn "could not restore the unoptimised $rel"
-        profile_warn "the optimised $rel did not start; keeping the build it was made from"
+        profile_warn "the optimised $rel failed verification; keeping the build it was made from"
         continue
       fi
       profile_log "BOLT applied to $rel"
