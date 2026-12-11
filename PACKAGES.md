@@ -21,3 +21,6 @@
 | [`gaze-gnome-extension`](packages/gaze-gnome-extension/) | [Gaze](https://github.com/GunduLabs/gaze) Arch package | GitHub `releases/latest` |
 | [`ladybird`](packages/ladybird/) | [Ladybird](https://ladybird.org) `.deb` | Ladybird's apt repository `Packages` index |
 | [`nvdriver-git`](packages/nvdriver-git/) | [nvdriver](https://github.com/nvdriver/nvdriver) source (DKMS) | GitHub `commits/master` + `releases/latest` |
+| [`nvdriver`](packages/nvdriver/) | [nvdriver](https://github.com/nvdriver/nvdriver) source, precompiled for `linux` | GitHub `commits/master` + `releases/latest`, plus Arch's `linux` version |
+| [`nvdriver-cachyos`](packages/nvdriver-cachyos/) | [nvdriver](https://github.com/nvdriver/nvdriver) source, precompiled for `linux-cachyos` | GitHub `commits/master` + `releases/latest`, plus `cachyos-v3` kernel version |
+| [`nvdriver-cachyos-bore-lto`](packages/nvdriver-cachyos-bore-lto/) | [nvdriver](https://github.com/nvdriver/nvdriver) source, precompiled for `linux-cachyos-bore-lto` | GitHub `commits/master` + `releases/latest`, plus `cachyos-v3` kernel version |

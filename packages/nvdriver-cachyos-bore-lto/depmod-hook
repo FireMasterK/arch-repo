@@ -1,0 +1,13 @@
+#!/bin/sh
+# Argument: the nvdriver files that changed, as pacman hook targets.
+# Rebuilds the module index for each kernel whose modules were touched, since
+# Arch's own depmod hook only runs when a kernel directory appears or goes away
+# and would otherwise leave these modules missing from modules.dep.
+set -eu
+for target in "$@"; do
+  kver=${target#usr/lib/modules/}
+  kver=${kver%%/*}
+  [ -n "$kver" ] || continue
+  [ -d "/usr/lib/modules/$kver" ] || continue
+  depmod "$kver"
+done

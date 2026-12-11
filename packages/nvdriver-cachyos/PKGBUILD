@@ -1,0 +1,96 @@
+# Maintainer: Kavin <20838718+FireMasterK@users.noreply.github.com>
+# Precompiled nvdriver kernel modules for CachyOS' `linux-cachyos`.
+#
+# Same approach as the `nvdriver` package: the official headers package is a
+# source, kbuild is pointed at the extracted tree, and the result is pinned to
+# the exact kernel release. This variant matters because CachyOS builds with
+# clang + LLD and thin LTO under IBT/BTF, which is a different codegen path
+# from Arch's gcc build; utils.mk picks the matching toolchain and flags up
+# from the header tree's .config.
+#
+# The package is x86_64_v3 like the kernel it follows, and the headers come
+# from the x86_64_v3 repository where CachyOS publishes these kernels.
+
+pkgname=nvdriver-cachyos
+pkgver=0.2.0.r1355.gd1c7d0a04d
+pkgrel=1
+pkgdesc='Clean-room Rust NVIDIA kernel driver, precompiled for linux-cachyos'
+arch=('x86_64')
+url='https://github.com/nvdriver/nvdriver'
+license=('MIT' 'GPL-2.0-only')
+
+# Updated by update.sh: the upstream snapshot, and the kernel this build targets.
+_commit=d1c7d0a04db6dbafaf4865ac66eb5f880b8bb883
+_kernelver=7.3.8-1
+_headers="https://mirror.cachyos.org/repo/x86_64_v3/cachyos-v3/linux-cachyos-headers-${_kernelver}-x86_64_v3.pkg.tar.zst"
+
+depends=("linux-cachyos=${_kernelver}")
+makedepends=('rustup' 'clang' 'lld' 'llvm' 'python' 'binutils' 'pahole' 'zstd' 'kmod')
+optdepends=('nvidia-580xx-utils: userspace libraries (libcuda, NVML, nvidia-smi)')
+provides=('nvdriver')
+conflicts=('nvdriver' 'nvdriver-git' 'nvdriver-cachyos'
+  'NVIDIA-MODULE' 'nvidia' 'nvidia-dkms' 'nvidia-lts' 'nvidia-open'
+  'nvidia-open-dkms' 'nvidia-580xx-dkms')
+options=('!strip' '!debug')
+
+_upstream="nvdriver-$_commit"
+
+# The kernel *release* is not the package version: linux 7.3.8.arch1-1 installs
+# a tree at /usr/lib/modules/7.3.8-arch1-1, and the CachyOS packages append
+# their flavour (7.3.8-1-cachyos-bore-lto). vermagic and the module path are
+# both keyed by that release, so read it from the extracted headers instead of
+# deriving it from the package version.
+kernelrel() {
+  local builds=("$srcdir"/usr/lib/modules/*/build)
+  if [[ ${#builds[@]} -ne 1 || ! -d ${builds[0]} ]]; then
+    error 'expected exactly one extracted kernel headers tree'
+    return 1
+  fi
+  basename -- "$(dirname -- "${builds[0]}")"
+}
+
+source=("$_upstream.tar.gz::https://github.com/nvdriver/nvdriver/archive/$_commit.tar.gz"
+  "linux-cachyos-headers-$_kernelver-x86_64_v3.pkg.tar.zst::$_headers")
+sha256sums=('SKIP' 'SKIP')
+
+build() {
+  cd "$_upstream"
+
+  local krel
+  krel=$(kernelrel)
+  make -j"$(nproc)" modules \
+    KERNEL_UNAME="$krel" \
+    KERNEL_SOURCES="$srcdir/usr/lib/modules/$krel/build"
+}
+
+package() {
+  cd "$_upstream"
+
+  local krel
+  krel=$(kernelrel)
+  local dest="$pkgdir/usr/lib/modules/$krel/updates/nvdriver" ko
+  install -d "$dest"
+  for ko in kernel-open/*.ko; do
+    zstd -q -19 -T0 -o "$dest/$(basename "$ko").zst" "$ko"
+  done
+
+  install -Dm644 "$startdir/nvdriver.conf" "$pkgdir/usr/lib/modprobe.d/nvdriver.conf"
+  install -Dm644 "$startdir/nvdriver.modules-load" \
+    "$pkgdir/usr/lib/modules-load.d/nvdriver.conf"
+  install -Dm644 "$startdir/70-nvdriver.rules" \
+    "$pkgdir/usr/lib/udev/rules.d/70-nvdriver.rules"
+  install -Dm755 tools/bind_dev_nodes.sh "$pkgdir/usr/bin/nvdriver-bind-dev-nodes"
+  install -Dm644 "$startdir/nvdriver-devnodes.service" \
+    "$pkgdir/usr/lib/systemd/system/nvdriver-devnodes.service"
+  install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
+  ln -s ../nvdriver-devnodes.service \
+    "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/nvdriver-devnodes.service"
+
+  install -Dm755 "$startdir/depmod-hook" "$pkgdir/usr/lib/nvdriver/depmod-hook"
+  install -Dm644 "$startdir/nvdriver-depmod.hook" \
+    "$pkgdir/usr/share/libalpm/hooks/90-nvdriver-depmod.hook"
+
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 NOTICE.txt "$pkgdir/usr/share/licenses/$pkgname/NOTICE"
+  cp -a licenses "$pkgdir/usr/share/licenses/$pkgname/licenses"
+}

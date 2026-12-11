@@ -1,0 +1,109 @@
+# Maintainer: Kavin <20838718+FireMasterK@users.noreply.github.com>
+# Precompiled nvdriver kernel modules for Arch's `linux` package.
+#
+# Unlike nvdriver-git, which defers the build to DKMS on the target machine,
+# this package ships modules compiled at build time. A kernel module only loads
+# into the exact kernel it was built against (same vermagic), so the package
+# pins the kernel version in `depends` and update.sh rebuilds it whenever Arch
+# bumps `linux`. The headers come in as a source: makepkg extracts the official
+# linux-headers package and kbuild is pointed at it, so no kernel package has to
+# be installed in the build container.
+#
+# Unsigned modules are fine here: none of the targeted kernels sets
+# CONFIG_MODULE_SIG_FORCE, and CONFIG_MODVERSIONS is off, so vermagic alone
+# gates loading.
+
+pkgname=nvdriver
+pkgver=0.2.0.r1355.gd1c7d0a04d
+pkgrel=1
+pkgdesc='Clean-room Rust NVIDIA kernel driver, precompiled for the linux kernel'
+arch=('x86_64')
+url='https://github.com/nvdriver/nvdriver'
+license=('MIT' 'GPL-2.0-only')
+
+# Updated by update.sh: the upstream snapshot, and the kernel this build targets.
+_commit=d1c7d0a04db6dbafaf4865ac66eb5f880b8bb883
+_kernelver=7.3.8.arch1-1
+_headers="https://geo.mirror.pkgbuild.com/core/os/x86_64/linux-headers-${_kernelver}-x86_64.pkg.tar.zst"
+
+# `depends` holds the exact kernel release: the modules are useless against any
+# other one, and pinning makes pacman defer the kernel upgrade instead of
+# loading a driver built for a kernel that is no longer there.
+depends=("linux=${_kernelver}")
+makedepends=('rustup' 'clang' 'lld' 'llvm' 'python' 'binutils' 'pahole' 'zstd' 'kmod')
+optdepends=('nvidia-580xx-utils: userspace libraries (libcuda, NVML, nvidia-smi)')
+# One driver at a time: the variants install the same /dev nodes and config,
+# so they cannot share a system (and would collide on those files).
+conflicts=('nvdriver-git' 'nvdriver-cachyos' 'nvdriver-cachyos-bore-lto'
+  'NVIDIA-MODULE' 'nvidia' 'nvidia-dkms' 'nvidia-lts' 'nvidia-open'
+  'nvidia-open-dkms' 'nvidia-580xx-dkms')
+options=('!strip' '!debug')
+
+_upstream="nvdriver-$_commit"
+
+# The kernel *release* is not the package version: linux 7.3.8.arch1-1 installs
+# a tree at /usr/lib/modules/7.3.8-arch1-1, and the CachyOS packages append
+# their flavour (7.3.8-1-cachyos-bore-lto). vermagic and the module path are
+# both keyed by that release, so read it from the extracted headers instead of
+# deriving it from the package version.
+kernelrel() {
+  local builds=("$srcdir"/usr/lib/modules/*/build)
+  if [[ ${#builds[@]} -ne 1 || ! -d ${builds[0]} ]]; then
+    error 'expected exactly one extracted kernel headers tree'
+    return 1
+  fi
+  basename -- "$(dirname -- "${builds[0]}")"
+}
+
+source=("$_upstream.tar.gz::https://github.com/nvdriver/nvdriver/archive/$_commit.tar.gz"
+  "linux-headers-$_kernelver-x86_64.pkg.tar.zst::$_headers")
+sha256sums=('SKIP' 'SKIP')
+
+build() {
+  cd "$_upstream"
+
+  # KERNEL_SOURCES points at the extracted headers; utils.mk reads that tree's
+  # .config to match the kernel's compiler (clang + LLD here) and hardening.
+  local krel
+  krel=$(kernelrel)
+  make -j"$(nproc)" modules \
+    KERNEL_UNAME="$krel" \
+    KERNEL_SOURCES="$srcdir/usr/lib/modules/$krel/build"
+}
+
+package() {
+  cd "$_upstream"
+
+  # The kernel is built with CONFIG_MODULE_COMPRESS_ZSTD, so the modules land
+  # beside the others as .ko.zst and depmod finds them by name.
+  local krel
+  krel=$(kernelrel)
+  local dest="$pkgdir/usr/lib/modules/$krel/updates/nvdriver" ko
+  install -d "$dest"
+  for ko in kernel-open/*.ko; do
+    zstd -q -19 -T0 -o "$dest/$(basename "$ko").zst" "$ko"
+  done
+
+  # Shared configuration, identical to nvdriver-git's: the modprobe alias and
+  # blacklist, boot-time loading, device permissions, and the boot service that
+  # binds nvdriver's character devices onto /dev/nvidia* for CUDA/NVML tools.
+  install -Dm644 "$startdir/nvdriver.conf" "$pkgdir/usr/lib/modprobe.d/nvdriver.conf"
+  install -Dm644 "$startdir/nvdriver.modules-load" \
+    "$pkgdir/usr/lib/modules-load.d/nvdriver.conf"
+  install -Dm644 "$startdir/70-nvdriver.rules" \
+    "$pkgdir/usr/lib/udev/rules.d/70-nvdriver.rules"
+  install -Dm755 tools/bind_dev_nodes.sh "$pkgdir/usr/bin/nvdriver-bind-dev-nodes"
+  install -Dm644 "$startdir/nvdriver-devnodes.service" \
+    "$pkgdir/usr/lib/systemd/system/nvdriver-devnodes.service"
+  install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
+  ln -s ../nvdriver-devnodes.service \
+    "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/nvdriver-devnodes.service"
+
+  install -Dm755 "$startdir/depmod-hook" "$pkgdir/usr/lib/nvdriver/depmod-hook"
+  install -Dm644 "$startdir/nvdriver-depmod.hook" \
+    "$pkgdir/usr/share/libalpm/hooks/90-nvdriver-depmod.hook"
+
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 NOTICE.txt "$pkgdir/usr/share/licenses/$pkgname/NOTICE"
+  cp -a licenses "$pkgdir/usr/share/licenses/$pkgname/licenses"
+}

@@ -1,0 +1,17 @@
+[Unit]
+Description=Bind nvdriver character devices onto /dev/nvidia*
+Documentation=https://github.com/nvdriver/nvdriver
+After=systemd-modules-load.service systemd-udev-trigger.service
+Before=docker.service containerd.service nvidia-cdi-refresh.service nvidia-persistenced.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# Wait up to a minute for the control node: modules load asynchronously, and a
+# slow probe must not leave the /dev/nvidia* names unbound for the boot.
+ExecStartPre=/bin/sh -c 'for i in $(seq 1 60); do [ -c /dev/nvidia-rs-rmapi-ctl ] && exit 0; sleep 1; done; exit 1'
+ExecStart=/usr/bin/nvdriver-bind-dev-nodes --bind
+ExecStop=/usr/bin/nvdriver-bind-dev-nodes --unbind
+
+[Install]
+WantedBy=multi-user.target

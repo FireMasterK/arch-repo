@@ -1,0 +1,12 @@
+# Character devices exposed by nvidia_rs, with the /dev/char symlinks NVML's
+# char-major-195 lookups rely on. The devnodes service bind-mounts these onto
+# /dev/nvidia* so unmodified CUDA/NVML tools find them by path too.
+KERNEL=="nvidia-rs-rmapi-ctl", MODE="0666", SYMLINK+="char/195:255"
+KERNEL=="nvidia-rs-uvm", MODE="0666", SYMLINK+="char/504:0"
+KERNEL=="nvidia-rs-modeset", MODE="0666", SYMLINK+="char/195:254"
+KERNEL=="nvidia-rs-rmapi-gpu[0-9]*", MODE="0666", SYMLINK+="char/195:%n"
+
+# Standalone DRM KMS and render nodes from nvidia_rs_drm.
+SUBSYSTEM=="drm", KERNEL=="card[0-9]*", DRIVERS=="nvidia_rs", MODE="0660"
+SUBSYSTEM=="drm", KERNEL=="renderD[0-9]*", DRIVERS=="nvidia_rs", MODE="0666"
+SUBSYSTEM=="drm", KERNEL=="card[0-9]*|renderD[0-9]*", DRIVERS=="nvidia_rs", TAG+="uaccess"
