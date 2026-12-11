@@ -300,6 +300,12 @@ jobs:
           # this only decides whether an unchanged version gets a pkgrel bump:
           # a package scheduled for a real version change is unaffected.
           FORCE: ${{ (inputs.force || github.event_name == 'push') && 'true' || 'false' }}
+          # update.sh in this job queries the GitHub API for the head commit and
+          # the release it is compared with. Anonymous calls are enough only
+          # when the runner's shared address has quota left — a 403 there fails
+          # the build before makepkg starts — so the same token the plan job
+          # uses is passed here too.
+          GITHUB_TOKEN: ${{ github.token }}
         run: bash "$GITHUB_WORKSPACE/scripts/container-build.sh"
 
       # Keep the download cache lean: drop any file the version just built does

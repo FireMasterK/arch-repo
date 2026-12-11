@@ -52,7 +52,7 @@ headers=$(db_field "$tmpdir/db" linux-cachyos-headers FILENAME) ||
   die "nvdriver-cachyos: headers '$headers' does not match kernel $kernelver"
 
 head_commit=$(api_get /commits/master | jq -er '.sha | select(test("^[0-9a-f]{40}$"))') ||
-  die 'nvdriver-cachyos: failed to resolve master'
+  die 'nvdriver-cachyos: failed to resolve master; the GitHub API may be rate limited'
 
 current_commit=$(pkgvar "$pkgbuild" _commit)
 current_kernel=$(pkgvar "$pkgbuild" _kernelver)

@@ -51,6 +51,7 @@ for pkg in ${PACKAGES:-}; do
     CCACHE_COMPILERCHECK="$CCACHE_COMPILERCHECK" \
     CCACHE_MAXSIZE="$CCACHE_MAXSIZE" \
     GITHUB_STEP_SUMMARY="${GITHUB_STEP_SUMMARY:-}" \
+    GITHUB_TOKEN="${GITHUB_TOKEN:-}" \
     PROFILE_ENABLE="${PROFILE_ENABLE:-true}" \
     bash "$root/scripts/build-package.sh"
 done
