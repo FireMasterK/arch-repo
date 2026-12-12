@@ -702,12 +702,27 @@ _profile_replace() {
   return 1
 }
 
+# _profile_is_shared <path>
+# True for an ELF shared object. `file` reports a PIE executable as
+# "pie executable", so a rewrite target of either kind is classified correctly.
+_profile_is_shared() {
+  file -b "$1" 2>/dev/null | grep -q 'shared object'
+}
+
 # _profile_binary_runs <path>
 # A BOLT rewrite can produce a binary that no longer starts, or one that starts
 # and then spins; --version is the one flag every CLI accepts, and the timeout
-# keeps a hung rewrite from stalling the build.
+# keeps a hung rewrite from stalling the build. A shared object has no entry
+# point to start, so it is loaded instead: dlopen runs its initialisers and
+# fails on a rewrite that cannot be mapped or relocated.
 _profile_binary_runs() {
   local bin=$1
+  if _profile_is_shared "$bin"; then
+    command -v python3 >/dev/null || return 0
+    timeout "${PROFILE_BOLT_VERIFY_TIMEOUT:-30}" python3 -c \
+      'import ctypes, sys; ctypes.CDLL(sys.argv[1])' "$bin" >/dev/null 2>&1
+    return
+  fi
   timeout "${PROFILE_BOLT_VERIFY_TIMEOUT:-30}" "$bin" --version >/dev/null 2>&1
 }
 
@@ -719,6 +734,8 @@ _profile_binary_runs() {
 # and reports its version perfectly. A package that has one of those paths lists
 # it here, and a probe that fails rolls the rewrite back. Each entry runs under
 # `bash -c`, so it can build its own fixture; the binary under test is $1.
+# Probes are written against a program's command line, so the caller runs them
+# for executables only: a shared object has no interface to probe that way.
 _profile_binary_probes() {
   local bin=$1 probe
   ((${#PROFILE_BOLT_PROBES[@]})) || return 0
@@ -902,7 +919,7 @@ profile_bolt_apply() {
       continue
     fi
     local -a args=()
-    if file "$bin" | grep -q 'shared object'; then
+    if _profile_is_shared "$bin"; then
       args=("${PROFILE_BOLT_SO_ARGS[@]}")
     else
       args=("${PROFILE_BOLT_ARGS[@]}")
@@ -923,8 +940,18 @@ profile_bolt_apply() {
         profile_warn "could not install the optimised $rel"
         continue
       fi
-      if [[ ${PROFILE_BOLT_VERIFY:-true} == true ]] &&
-        { ! _profile_binary_runs "$bin" || ! _profile_binary_probes "$bin"; }; then
+      # Start-check every rewrite; run the package's probes for executables,
+      # whose probes drive a command line. A shared object is covered by the
+      # load check and by the relocation audit above.
+      local verified=true
+      if [[ ${PROFILE_BOLT_VERIFY:-true} == true ]]; then
+        if ! _profile_binary_runs "$bin"; then
+          verified=false
+        elif ! _profile_is_shared "$bin" && ! _profile_binary_probes "$bin"; then
+          verified=false
+        fi
+      fi
+      if [[ $verified != true ]]; then
         _profile_replace "$work/orig/$id" "$bin" ||
           profile_warn "could not restore the unoptimised $rel"
         profile_warn "the optimised $rel failed verification; keeping the build it was made from"
