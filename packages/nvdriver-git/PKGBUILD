@@ -11,7 +11,7 @@
 # package follows upstream's master branch.
 
 pkgname=nvdriver-git
-pkgver=0.2.0.r1400.g74cd12d263
+pkgver=0.2.0.r1413.g6a82d2f080
 pkgrel=1
 pkgdesc='Clean-room Rust NVIDIA kernel driver, DKMS-built (development snapshot)'
 arch=('x86_64')
@@ -35,13 +35,13 @@ conflicts=('nvdriver' 'NVIDIA-MODULE' 'nvidia' 'nvidia-dkms' 'nvidia-lts'
 options=('!strip' '!debug')
 
 # Updated by update.sh; the tarball is resolved by commit, not by branch.
-_commit=74cd12d2631706533562b1fe3e4d9d8f05469577
+_commit=6a82d2f08095f0b2cbd2b367016775e4061fe329
 
 _confdir=${startdir:-$(dirname -- "${BASH_SOURCE[0]}")}
 _upstream="nvdriver-$_commit"
 
 source=("$_upstream.tar.gz::https://github.com/nvdriver/nvdriver/archive/$_commit.tar.gz")
-sha256sums=('5759ec6ad530f750d364a29660efaff1329ce0c91180f2c58708a28f6df4c71b')
+sha256sums=('0a51c34fa4e9984ebc22731400f4366d9b611552237e0fc42b0f5e18708d5103')
 
 # Nothing is compiled here: DKMS builds the modules on the machine that loads
 # them. The empty function is what marks this as a source package for
