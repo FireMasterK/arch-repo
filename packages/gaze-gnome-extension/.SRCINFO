@@ -1,7 +1,7 @@
 pkgbase = gaze-gnome-extension
 	pkgdesc = GNOME Shell extension for Gaze lock screen face authentication
-	pkgver = 0.6.1
-	pkgrel = 3
+	pkgver = 0.6.2
+	pkgrel = 1
 	url = https://gaze.gundulabs.com
 	install = gaze-gnome-extension.install
 	arch = x86_64
@@ -12,7 +12,7 @@ pkgbase = gaze-gnome-extension
 	options = !debug
 	backup = etc/dconf/db/gdm.d/00-gaze-defaults
 	backup = etc/pam.d/gdm-face
-	source = gaze-gnome-extension-0.6.1-1-x86_64.pkg.tar.zst::https://github.com/GunduLabs/gaze/releases/download/v0.6.1/gaze-gnome-extension-0.6.1-1-x86_64.pkg.tar.zst
-	sha256sums = a131c506eab11a9af6379e02ccc376d11eafa0838cb735a197dcf20200fe151e
+	source = gaze-gnome-extension-0.6.2-1-x86_64.pkg.tar.zst::https://github.com/GunduLabs/gaze/releases/download/v0.6.2/gaze-gnome-extension-0.6.2-1-x86_64.pkg.tar.zst
+	sha256sums = 9ea61bf97d6db5876a17abc7e7a50a24584b0800ea53905e1a2cc2b6db42a04e
 
 pkgname = gaze-gnome-extension

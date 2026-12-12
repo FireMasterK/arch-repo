@@ -2,8 +2,8 @@
 # Based on the AUR gaze-gnome-extension-bin package.
 
 pkgname=gaze-gnome-extension
-pkgver=0.6.1
-pkgrel=3
+pkgver=0.6.2
+pkgrel=1
 pkgdesc='GNOME Shell extension for Gaze lock screen face authentication'
 arch=('x86_64')
 url='https://gaze.gundulabs.com'
@@ -17,7 +17,7 @@ options=('!strip' '!debug')
 # Updated by update.sh from GitHub releases. Upstream publishes an Arch package.
 _pkg="gaze-gnome-extension-${pkgver}-1-x86_64.pkg.tar.zst"
 source=("${_pkg}::https://github.com/GunduLabs/gaze/releases/download/v${pkgver}/${_pkg}")
-sha256sums=('a131c506eab11a9af6379e02ccc376d11eafa0838cb735a197dcf20200fe151e')
+sha256sums=('9ea61bf97d6db5876a17abc7e7a50a24584b0800ea53905e1a2cc2b6db42a04e')
 
 package() {
   bsdtar -xpf "$_pkg" -C "$pkgdir"

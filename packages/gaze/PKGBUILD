@@ -2,8 +2,8 @@
 # Based on the AUR gaze-bin package.
 
 pkgname=gaze
-pkgver=0.6.1
-pkgrel=3
+pkgver=0.6.2
+pkgrel=1
 pkgdesc='Daemon, CLI and PAM integration for Gaze face authentication'
 arch=('x86_64')
 url='https://gaze.gundulabs.com'
@@ -29,7 +29,7 @@ options=('!strip' '!debug')
 # install hook.
 _pkg="gaze-${pkgver}-1-x86_64.pkg.tar.zst"
 source=("${_pkg}::https://github.com/GunduLabs/gaze/releases/download/v${pkgver}/${_pkg}")
-sha256sums=('0eae0003997f5638d8ae5432d68af8e3446ef80041ce15061b0a4242bbc7cae1')
+sha256sums=('47c3d2930cf553d1224c02f2307ea9cefcdf6eeef065463078ec322b7eb7f6bd')
 
 package() {
   bsdtar -xpf "$_pkg" -C "$pkgdir"
