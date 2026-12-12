@@ -854,6 +854,10 @@ profile_bolt_apply() {
     done
     if [[ $instrumented != true ]]; then
       profile_warn "could not instrument $rel"
+      # llvm-bolt's own message is the only clue for why it refused the binary
+      # (an unsupported section, a full disk, an allocation failure), and it is
+      # otherwise lost with the build directory.
+      tail -n 5 "$work/instrument-$id.log" 2>/dev/null | sed 's/^/    /' >&2 || true
       continue
     fi
     if ! _profile_replace "$work/instrumented/$id" "$run/$rel"; then
