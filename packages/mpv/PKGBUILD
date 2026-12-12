@@ -223,8 +223,12 @@ if [[ $_bolt == false ]]; then
   _cflags+=(-fno-plt)
 fi
 # Both the executable and libmpv.so link the vendored archives, so those have to
-# be position independent.
-_dep_cflags=("${_cflags[@]}" -fPIC)
+# be position independent. The archives are compiled once per profiling stage
+# (plain, generate, use), and _build_static_stack adds that stage's PGO flags to
+# this list: the training run decodes through the vendored code, so the profile
+# has to be collected there as well.
+_dep_cflags=()
+_dep_ldflags=()
 # ThinLTO is requested through each build system instead of -flto in the flag
 # lists: meson drops -flto from the link line when b_lto is off, and a bitcode
 # archive linked without the LTO plugin resolves nothing (mold then reports the
@@ -251,10 +255,12 @@ else
   _ldflags+=(-Wl,-z,pack-relative-relocs)
 fi
 
-# The vendored libraries are installed into a private prefix inside $srcdir.
-# srcdir only exists once makepkg calls a build function, so the path is
-# resolved in build() rather than when the PKGBUILD is parsed.
+# The vendored libraries are installed into a private prefix inside $srcdir, one
+# per profiling stage so an instrumented archive is never linked into the
+# shipped binary. srcdir only exists once makepkg calls a build function, so the
+# path is resolved in build() rather than when the PKGBUILD is parsed.
 _static_prefix=''
+_stage=plain
 
 # _meson_dep <name> <source dir> [meson options...]
 # Configures, compiles and installs one vendored library into the private
@@ -263,14 +269,22 @@ _static_prefix=''
 _meson_dep() {
   local name=$1 src=$2
   shift 2
-  local dir=$srcdir/build-$name
+  # One build directory per stage: meson caches the compiler arguments, and they
+  # differ between plain, instrumented and profile-using builds.
+  local dir=$srcdir/build-$name-$_stage
 
   msg2 "building vendored $name"
   # clang explicitly: `cc` on Arch is gcc, and a GCC -flto archive is GCC IR,
   # which neither mold nor lld can consume when the player is linked.
+  #
+  # The link arguments matter even though only archives are shipped: meson's
+  # feature checks (cc.links/cc.run) compile with the stage flags, and an
+  # instrumented object only links when the profile runtime is on the link line
+  # too. Without them those probes fail and meson quietly drops features.
   CC=clang CXX=clang++ meson setup "$dir" "$src" \
     --prefix="$_static_prefix" --libdir=lib --buildtype=release \
-    "${_lto_meson[@]}" -Dc_args="${_dep_cflags[*]}" "$@" || return 1
+    "${_lto_meson[@]}" -Dc_args="${_dep_cflags[*]}" \
+    -Dc_link_args="${_dep_ldflags[*]}" "$@" || return 1
   meson compile -C "$dir" || return 1
   meson install -C "$dir" || return 1
 }
@@ -313,7 +327,7 @@ _build_libplacebo() {
 }
 
 _build_ffmpeg() {
-  local dir=$srcdir/build-ffmpeg
+  local dir=$srcdir/build-ffmpeg-$_stage
   mkdir -p "$dir"
 
   msg2 'building vendored ffmpeg'
@@ -328,6 +342,9 @@ _build_ffmpeg() {
   # The toolchain is named on the command line because FFmpeg's configure does
   # not read CC from the environment: it defaults to gcc, and a GCC -flto
   # archive is GCC IR, which neither mold nor lld can consume at link time.
+  # --extra-cflags/--extra-ldflags carry the rest of the stage's code generation
+  # policy (the PGO flags among it), because CFLAGS and LDFLAGS are not read
+  # from the environment either.
   (
     cd "$dir" &&
       env PKG_CONFIG_PATH="$_static_prefix/lib/pkgconfig" \
@@ -339,7 +356,8 @@ _build_ffmpeg() {
         --disable-autodetect --enable-gpl \
         --enable-gnutls --enable-zlib --enable-libdav1d \
         --enable-libdrm --enable-vaapi --enable-vdpau --enable-vulkan \
-        --enable-lto --extra-cflags="${_dep_cflags[*]}"
+        --enable-lto --extra-cflags="${_dep_cflags[*]}" \
+        --extra-ldflags="${_dep_ldflags[*]}"
   ) || return 1
   make -C "$dir" -j"$(nproc)" || return 1
   make -C "$dir" install || return 1
@@ -365,7 +383,27 @@ _flatten_vendored_pc() {
     "$_static_prefix"/lib/pkgconfig/libplacebo.pc
 }
 
+# _build_static_stack <plain|generate|use>
+# Builds dav1d, libass, libplacebo and FFmpeg into $srcdir/static-<stage>. A
+# profiling stage adds that stage's flags to _dep_cflags, so the archives the
+# player is trained and finally built with are themselves instrumented or
+# profile-guided. Decoding happens inside these libraries, so without that the
+# profile would only ever describe mpv's own glue code.
 _build_static_stack() {
+  local stage=$1
+  _stage=$stage
+  _static_prefix=$srcdir/static-$stage
+  _dep_cflags=("${_cflags[@]}" -fPIC)
+  _dep_ldflags=()
+  if [[ $stage != plain ]] && declare -F profile_cflags >/dev/null; then
+    local -a extra
+    read -r -a extra <<<"$(profile_cflags "$stage")"
+    _dep_cflags+=("${extra[@]}")
+    read -r -a extra <<<"$(profile_ldflags "$stage")"
+    _dep_ldflags+=("${extra[@]}")
+  fi
+
+  msg2 "building the static stack ($stage)"
   mkdir -p "$_static_prefix"/{lib,include}
   _build_dav1d || return 1
   _build_libass || return 1
@@ -423,23 +461,33 @@ _mpv_build() {
 }
 
 build() {
-  _static_prefix=$srcdir/static
-  _build_static_stack
-
   if declare -F profile_pgo_enabled >/dev/null && profile_pgo_enabled; then
     profile_pgo_prepare
-    if _mpv_build generate && profile_train pgo && profile_pgo_finish; then
-      if ! _mpv_build use; then
-        profile_warn 'PGO rebuild failed; falling back to a plain build'
-        profile_disable_pgo
-        _mpv_build plain
+    if ! _build_static_stack generate; then
+      profile_warn 'the instrumented vendored stack failed to build; falling back to a plain build'
+      profile_disable_pgo
+      _build_static_stack plain && _mpv_build plain
+      return
+    fi
+    # Only the training run should contribute counters. The compiler probes
+    # configure and meson ran are linked against the instrumented archives, and
+    # each wrote a profile on exit to the default file name (LLVM_PROFILE_FILE
+    # is only exported for the training run). Those profiles describe functions
+    # that have no counterpart in the player, so drop them before the merge.
+    if _mpv_build generate && profile_train pgo &&
+      rm -f "$PROFILE_DIR"/default_*.profraw && profile_pgo_finish; then
+      if _build_static_stack use && _mpv_build use; then
+        return 0
       fi
+      profile_warn 'PGO rebuild failed; falling back to a plain build'
     else
       profile_warn 'PGO training produced no usable profile; falling back to a plain build'
-      profile_disable_pgo
-      _mpv_build plain
     fi
+    profile_disable_pgo
+    _build_static_stack plain || return 1
+    _mpv_build plain
   else
+    _build_static_stack plain || return 1
     _mpv_build plain
   fi
 }

@@ -286,8 +286,16 @@ A workload is a normal script receiving `PROFILE_ROOT` (the tree to run) and
   at 4× speed, once with `vo=gpu-next` and once through the legacy `vo=gpu` with
   a `lavfi` filter chain, a seek and an ASS subtitle file, so the vendored
   FFmpeg decoders, the HTTP/TLS protocols, libass and libplacebo are all
-  exercised. Only mpv's own objects are instrumented; the static media stack it
-  is linked against is optimised by BOLT's whole-binary reordering instead.
+  exercised. A short encode pass then drives the encoders mpv exposes through
+  `--o` (mpeg4 and ffv1 for video, aac and flac for audio, the latter fed by a
+  generated tone because the clips are video-only), so those paths get counters
+  instead of being compiled as cold code. The vendored libraries are built once
+  per profiling stage, so the instrumented FFmpeg/libplacebo/libass/dav1d
+  archives decode and encode the training material and the shipped ones are
+  compiled with that profile (`-fprofile-instr-use`); BOLT then reorders the
+  linked player, whose text contains that whole stack. Compiler probes that
+  configure and meson run also write profiles; those are dropped before the
+  merge, since they describe no code in the player.
 
 `scripts/build-package.sh` prints the collected statistics to the job summary:
 profile file counts and sizes, and BOLT's "N out of M functions have non-empty
