@@ -13,7 +13,14 @@ displacement over the opcode, and the instruction no longer decodes as a call.
 Only the relaxed form is affected, because it keeps an R_X86_64_PC32 relocation
 while an ordinary direct call has R_X86_64_PLT32. The relocation table of the
 pre-BOLT binary records where every displacement lives, so the pre-BOLT binary
-and the rewrite can be compared at each of those offsets.
+and the rewrite can be compared at each of those offsets: a mis-patched site has
+lost its call opcode, while a site BOLT left alone still starts with one.
+
+The byte in front of the opcode is not evidence either way. A relaxed call has a
+REX prefix there, but so does any call that happens to follow an instruction
+ending in an immediate byte of 0x40..0x4f, and BOLT overwrites that immediate
+with int3 padding when it moves the enclosing function and turns the old entry
+into a jump stub.
 
 Usage: bolt-reloc-audit.py <pre-bolt binary> <bolt output>
 
@@ -103,9 +110,14 @@ def main(original, bolted):
         if orig_code[index - 2] not in PREFIXES:
             continue
         prefixed += 1
-        # BOLT writes at (prefix address) and leaves the opcode clobbered, so
-        # only the prefix and a valid opcode must survive here.
-        if bolt_code[index - 2:index] != orig_code[index - 2:index]:
+        # BOLT measures the new displacement from the prefix, so when it patches
+        # a site it writes over the opcode: that is the damage to look for, and
+        # the byte in front of the call survives. Checking both bytes instead
+        # reported a false positive for every call that follows an instruction
+        # whose last immediate happened to be 0x40..0x4f: BOLT replacing a moved
+        # function's entry with `jmp` plus int3 padding overwrites that immediate
+        # while leaving the call opcode alone.
+        if bolt_code[index - 1] != orig_code[index - 1]:
             corrupted += 1
             if len(examples) < 8:
                 examples.append(

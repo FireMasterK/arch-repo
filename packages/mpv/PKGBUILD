@@ -123,10 +123,12 @@ makedepends=(
   libxrandr
   libxss
   libxv
-  luajit
+  # lld links the BOLT-enabled build; see _bolt below.
+  lld
   # llvm-ar and llvm-ranlib archive the vendored FFmpeg objects; the clang
   # package does not ship them.
   llvm
+  luajit
   mesa
   meson
   mold
@@ -205,6 +207,13 @@ _bolt=false
 if declare -F profile_bolt_enabled >/dev/null && profile_bolt_enabled; then
   _bolt=true
 fi
+# The profiled build links with lld instead of mold. mold turns CET's PLT header
+# into "endbr64; push r11; push GOT+8; jmp GOT+16", which is 18 bytes, and every
+# stub behind it is then off the 16-byte grid llvm-bolt assumes: it disassembles
+# .plt at fixed 16-byte offsets and stops on the byte that lands mid-instruction
+# ("unable to disassemble instruction in PLT section .plt at offset 0x10"). lld
+# keeps the header a single 16-byte "push; jmp; nop" and puts the endbr64 of
+# each stub in a separate .plt.sec, which is the layout BOLT was written for.
 _cflags=(
   -march=x86-64-v3 -mtune=generic -O3 -pipe
   -fexceptions
@@ -234,10 +243,14 @@ _dep_ldflags=()
 # archive linked without the LTO plugin resolves nothing (mold then reports the
 # archives' own internal symbols as undefined).
 _lto_meson=(-Db_lto=true -Db_lto_mode=thin)
+_linker=-fuse-ld=mold
+if [[ $_bolt == true ]]; then
+  _linker=-fuse-ld=lld
+fi
 _ldflags=(
   -Wl,-O1 -Wl,--sort-common -Wl,--as-needed
   -Wl,-z,relro -Wl,-z,now
-  -fuse-ld=mold
+  "$_linker"
   # Keep the vendored libraries' symbols local to libmpv.so. Another plugin in
   # the same process may load the repository's libavcodec or libplacebo, and two
   # copies of the same library interposing on each other is a crash waiting to
