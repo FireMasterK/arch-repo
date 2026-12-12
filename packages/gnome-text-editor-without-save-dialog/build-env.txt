@@ -262,6 +262,7 @@ installed = libxv-1.0.13-1-x86_64
 installed = libxxf86vm-1.1.7-1-x86_64
 installed = licenses-20240728-1-any
 installed = linux-api-headers-7.3-1-x86_64
+installed = lld-23.1.7-1-x86_64
 installed = llvm-23.1.7-1-x86_64
 installed = llvm-bolt-23.1.7-1-x86_64
 installed = llvm-libs-23.1.7-1-x86_64

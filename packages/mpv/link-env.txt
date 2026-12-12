@@ -26,6 +26,7 @@ libfreetype.so.6	freetype2
 libfribidi.so.0	fribidi
 libgbm.so.1	mesa
 libgbm.so.1	mesa-amber
+libgcc_s.so.1	libgcc
 libgnutls.so.30	gnutls
 libharfbuzz.so.0	harfbuzz
 libjack.so.0	jack2
