@@ -162,6 +162,13 @@ repos (for example a sibling package from this repo) are skipped, because
 installed. Updaters that query the GitHub API can read `$GITHUB_TOKEN`, which
 the workflow provides to avoid the anonymous rate limit.
 
+A package that has to outrank an Arch package (see `mpv`) can set `epoch`.
+`makepkg` (pacman 7) puts the epoch into the package filename, and a colon
+cannot be uploaded as a CI artifact or used unescaped in a URL, so
+`scripts/build-package.sh` publishes it as `name-version-rel-arch` and leaves
+the epoch in `.PKGINFO` alone — that is what pacman compares, so `2:0.42.0-1`
+still beats `1:0.42.0-3`.
+
 Packages without an `update.sh` are built only when forced (by a push that
 touched them, below, or by a manual `force`), so they can be maintained by
 hand. A push to `main` also rebuilds the packages it touched, with a `pkgrel`

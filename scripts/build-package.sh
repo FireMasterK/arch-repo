@@ -153,7 +153,18 @@ mkdir -p "$out"
 # Drop stale packages for this package so out/ only holds the new build; the
 # smoke retry selects the newest file there.
 rm -f "$out/$PACKAGE"-[0-9]*.pkg.tar.zst "$out/$PACKAGE"-debug-*.pkg.tar.zst
-cp -f "${built[@]}" "$out/"
+
+# makepkg (pacman 7) writes the epoch into the package filename, as in
+# "mpv-2:0.42.0-1-x86_64.pkg.tar.zst". A colon is rejected by
+# actions/upload-artifact, has to be percent-encoded in a URL and is reserved on
+# some filesystems, so the published file keeps the usual name-version-rel-arch
+# shape. The epoch stays in .PKGINFO, which is what pacman compares versions
+# with, so the package still outranks the same version without one.
+staged_name() { basename "$1" | sed -E 's/-[0-9]+:/-/'; }
+
+for file in "${built[@]}"; do
+  cp -f "$file" "$out/$(staged_name "$file")"
+done
 cp -f PKGBUILD "$out/PKGBUILD.$PACKAGE"
 cp -f .SRCINFO "$out/SRCINFO.$PACKAGE"
 
@@ -170,4 +181,4 @@ if [[ $profile_on == true && -s $dir/src/.profile/stats.txt ]]; then
   fi
 fi
 
-log "staged $(basename "${built[0]}")"
+log "staged $(staged_name "${built[0]}")"
