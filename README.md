@@ -274,6 +274,13 @@ A workload is a normal script receiving `PROFILE_ROOT` (the tree to run) and
   `-B` driver trick, `--ld-path`, a shared object, a static archive, GNU-ld
   behaviour, `--stats`, a reproducer archive, gcc and clang LTO bitcode and a
   WebAssembly module, then relinks to exercise the cache.
+- `packages/mpv/profile-train.sh` streams H.264, HEVC, VP9 and AV1 clips from
+  `test-videos.co.uk` into a headless Weston session and plays each three times
+  at 4× speed, once with `vo=gpu-next` and once through the legacy `vo=gpu` with
+  a `lavfi` filter chain, a seek and an ASS subtitle file, so the vendored
+  FFmpeg decoders, the HTTP/TLS protocols, libass and libplacebo are all
+  exercised. Only mpv's own objects are instrumented; the static media stack it
+  is linked against is optimised by BOLT's whole-binary reordering instead.
 
 `scripts/build-package.sh` prints the collected statistics to the job summary:
 profile file counts and sizes, and BOLT's "N out of M functions have non-empty

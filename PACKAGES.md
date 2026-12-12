@@ -15,6 +15,7 @@
 | [`dbgate`](packages/dbgate/) | [DbGate](https://github.com/dbgate/dbgate) `.deb` | GitHub `releases/latest` |
 | [`ente-desktop`](packages/ente-desktop/) | [Ente Photos](https://github.com/ente-io/photos-desktop) `.pacman` | GitHub `releases/latest` |
 | [`liquidlauncher`](packages/liquidlauncher/) | [LiquidLauncher](https://github.com/CCBlueX/LiquidLauncher) `.deb` | GitHub `releases/latest` |
+| [`mpv`](packages/mpv/) | [mpv](https://mpv.io/) source, with FFmpeg, libplacebo, libass and dav1d built in | GitHub `releases/latest`, `ffmpeg.org/releases`, dav1d tags |
 | [`rtk`](packages/rtk/) | [rtk](https://github.com/rtk-ai/rtk) source | GitHub `releases/latest` |
 | [`gaze`](packages/gaze/) | [Gaze](https://github.com/GunduLabs/gaze) Arch package | GitHub `releases/latest` |
 | [`gaze-gui`](packages/gaze-gui/) | [Gaze](https://github.com/GunduLabs/gaze) Arch package | GitHub `releases/latest` |

@@ -1,0 +1,488 @@
+# Maintainer: Kavin <20838718+FireMasterK@users.noreply.github.com>
+# Based on Arch Linux's mpv package, rebuilt so the media stack travels inside
+# the player: FFmpeg, libplacebo, libass and dav1d are compiled from source here
+# and linked statically into usr/bin/mpv and usr/lib/libmpv.so. The package no
+# longer needs the repository's ffmpeg/libass/libplacebo, and neither does any
+# libmpv consumer, so the decoders a package ships cannot change under it.
+#
+# The remaining shared libraries are the platform ones: Wayland/X11, EGL/GL,
+# Vulkan, ALSA/Pulse/PipeWire/JACK, fontconfig/freetype/harfbuzz, and the
+# shader compiler (shaderc, which libplacebo calls into). Static archives for
+# those do not exist in the Arch repositories and linking them would mean
+# vendoring a graphics stack and an audio server, which is not something a
+# media player should carry.
+
+pkgname=mpv
+# This package shadows Arch's mpv, which carries epoch 1. Equal epochs would let
+# pacman see the two as the same version and keep whichever came first, so the
+# replacement gets a higher epoch: 2:0.42.0 beats 1:0.42.0-3 today and keeps
+# beating Arch's next 1:x.y.z release until update.sh moves the player forward.
+epoch=2
+pkgver=0.42.0
+pkgrel=1
+pkgdesc='a free, open source, and cross-platform media player (statically linked media stack)'
+arch=('x86_64')
+url='https://mpv.io/'
+license=('GPL-2.0-or-later AND LGPL-2.1-or-later')
+depends=(
+  alsa-lib
+  curl
+  desktop-file-utils
+  # libass is inside the binary but still asks the platform for fonts and text
+  # shaping, so these stay separate packages.
+  fontconfig
+  freetype2
+  fribidi
+  gcc-libs
+  glibc
+  # FFmpeg's HTTP/TLS protocol calls into gnutls, which stays a shared library.
+  gnutls
+  harfbuzz
+  hicolor-icon-theme
+  jack2
+  lcms2
+  libarchive
+  libbluray
+  libcdio
+  libcdio-paranoia
+  libdisplay-info
+  libdovi
+  libdrm
+  libdvdnav
+  libdvdread
+  libglvnd
+  libjpeg-turbo
+  libpipewire
+  libpulse
+  libsixel
+  libunibreak
+  libva
+  libvdpau
+  libx11
+  libxext
+  libxkbcommon
+  libxpresent
+  libxrandr
+  libxss
+  libxv
+  luajit
+  mesa
+  mujs
+  openal
+  rubberband
+  sdl2-compat
+  # libplacebo's SPIR-V compiler, which is a runtime dlopen-style dependency of
+  # every GPU renderer and therefore cannot be inside libmpv.so.
+  shaderc
+  uchardet
+  vapoursynth
+  vulkan-icd-loader
+  wayland
+  xxhash
+  zimg
+  zlib
+)
+makedepends=(
+  clang
+  # The vendored stack's own build dependencies. Everything the player links
+  # against dynamically is listed again here: scripts/build-package.sh installs
+  # makedepends for the build and never installs depends, and meson silently
+  # drops a feature whose pkg-config file is missing.
+  fontconfig
+  freetype2
+  ffnvcodec-headers
+  fribidi
+  git
+  gnutls
+  harfbuzz
+  jack2
+  ladspa
+  lcms2
+  libarchive
+  libbluray
+  libcdio
+  libcdio-paranoia
+  libdisplay-info
+  libdovi
+  libdrm
+  libglvnd
+  libjpeg-turbo
+  libpipewire
+  libpulse
+  libsixel
+  libunibreak
+  libva
+  libvdpau
+  libx11
+  libxext
+  libxkbcommon
+  libxpresent
+  libxrandr
+  libxss
+  libxv
+  luajit
+  # llvm-ar and llvm-ranlib archive the vendored FFmpeg objects; the clang
+  # package does not ship them.
+  llvm
+  mesa
+  meson
+  mold
+  mujs
+  nasm
+  ninja
+  openal
+  pkgconf
+  python-docutils
+  # jinja2 for libplacebo's shader and Vulkan-header generators (glad imports it
+  # as well); upstream vendors it as a submodule, the tarball does not carry it.
+  python-jinja
+  rubberband
+  sdl2-compat
+  shaderc
+  uchardet
+  vapoursynth
+  vulkan-headers
+  vulkan-icd-loader
+  wayland
+  wayland-protocols
+  xxhash
+  zimg
+  zlib
+)
+optdepends=('yt-dlp: for video-sharing websites playback')
+provides=('libmpv.so')
+options=('!debug')
+
+# --- vendored media stack ---------------------------------------------------
+# These four are built here and linked into the player. update.sh keeps the pins
+# current; mpv refuses to configure against an older libplacebo than it names.
+_ffmpegver=9.1
+_libplacebover=7.387.0
+_libassver=0.17.5
+_dav1dver=1.5.5
+# libplacebo generates its OpenGL loader with glad, which upstream ships as a
+# git submodule and the GitHub tarball therefore lacks. This is the commit the
+# v7.387.0 tag points at, so the input is pinned like any other tarball.
+_gladcommit=73db193f853e2ee079bf3ca8a64aa2eaf6459043
+
+source=(
+  "mpv-$pkgver.tar.gz::https://github.com/mpv-player/mpv/archive/refs/tags/v$pkgver.tar.gz"
+  "ffmpeg-$_ffmpegver.tar.xz::https://ffmpeg.org/releases/ffmpeg-$_ffmpegver.tar.xz"
+  "libplacebo-$_libplacebover.tar.gz::https://github.com/haasn/libplacebo/archive/refs/tags/v$_libplacebover.tar.gz"
+  "libass-$_libassver.tar.gz::https://github.com/libass/libass/archive/refs/tags/$_libassver.tar.gz"
+  "dav1d-$_dav1dver.tar.gz::https://github.com/videolan/dav1d/archive/refs/tags/$_dav1dver.tar.gz"
+  "glad-$_gladcommit.tar.gz::https://github.com/Dav1dde/glad/archive/$_gladcommit.tar.gz"
+)
+# Refreshed by scripts/build-package.sh (updpkgsums) before every build.
+sha256sums=('bcfebbfa2b65a6d88dc97ea18117831072373e38b5785a2afb874ed4df5070dd'
+            '1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433'
+            'f9e62d3774a9c4cfd198ec3abaa88294aaade2e31c04d5ab02bcf4abc98b1df5'
+            'fa286fc9ee1ba3b932703a3df7b8474d01dc8abe29ec69b6fa68781dc4bf7acc'
+            '76ad07ab121d68407b64a6f50f540c90ca0b066d178bdc9adbea14acf4ce25a9'
+            '33dbeae44d8315ece57e14eba4b1b4a02ac5406d1c4f49cd20048c91522a6b9a')
+
+# Optional PGO + BOLT build. scripts/build-package.sh exports PROFILE_LIB and
+# PROFILE_ENABLE when it runs a profiled build; a plain makepkg never sources
+# these files and produces exactly the package it did before.
+_profile_conf=${startdir:-$(dirname -- "${BASH_SOURCE[0]}")}/profile.conf
+if [[ -r ${PROFILE_LIB:-} ]]; then
+  # shellcheck source=../../scripts/profile.sh
+  source "$PROFILE_LIB"
+  [[ -r $_profile_conf ]] && source "$_profile_conf"
+fi
+if declare -F profile_defaults >/dev/null; then
+  profile_defaults
+fi
+
+# CachyOS' compiler flags (pacman/makepkg.conf), pinned to the x86-64-v3
+# baseline instead of -march=native so the package stays portable, and linked
+# with mold. The vendored libraries are compiled with the same set, so the whole
+# media stack shares one code generation policy.
+_bolt=false
+if declare -F profile_bolt_enabled >/dev/null && profile_bolt_enabled; then
+  _bolt=true
+fi
+_cflags=(
+  -march=x86-64-v3 -mtune=generic -O3 -pipe
+  -fexceptions
+  -Wp,-D_FORTIFY_SOURCE=3 -Wformat -Werror=format-security
+  -fstack-clash-protection -fcf-protection
+)
+# -fno-plt makes clang call external functions through the GOT
+# (call *foo@GOTPCREL), and mold relaxes that call into a direct one while
+# keeping its six-byte encoding by prepending a 0x40 REX prefix. BOLT reads such
+# a call as starting at the prefix, so its relocation pass writes the new
+# displacement one byte early and overwrites the 0xe8 opcode (see
+# scripts/bolt-reloc-audit.py). Plain builds keep the flag; a BOLT build drops
+# it so the linker has no relaxed GOTPCREL call to preserve. The vendored
+# archives are linked into the rewritten binary, so they follow the same rule.
+if [[ $_bolt == false ]]; then
+  _cflags+=(-fno-plt)
+fi
+# Both the executable and libmpv.so link the vendored archives, so those have to
+# be position independent.
+_dep_cflags=("${_cflags[@]}" -fPIC)
+# ThinLTO is requested through each build system instead of -flto in the flag
+# lists: meson drops -flto from the link line when b_lto is off, and a bitcode
+# archive linked without the LTO plugin resolves nothing (mold then reports the
+# archives' own internal symbols as undefined).
+_lto_meson=(-Db_lto=true -Db_lto_mode=thin)
+_ldflags=(
+  -Wl,-O1 -Wl,--sort-common -Wl,--as-needed
+  -Wl,-z,relro -Wl,-z,now
+  -fuse-ld=mold
+  # Keep the vendored libraries' symbols local to libmpv.so. Another plugin in
+  # the same process may load the repository's libavcodec or libplacebo, and two
+  # copies of the same library interposing on each other is a crash waiting to
+  # happen.
+  -Wl,--exclude-libs,ALL
+)
+# Packed relative relocations are the default on Arch, but BOLT's ELF writer
+# does not understand DT_RELR: it drops the RELRSZ tag, the dynamic table ends
+# up shifted and the result aborts in ld.so with a _dl_setup_hash assertion.
+# --emit-relocs is what puts llvm-bolt in relocation mode; without it BOLT
+# rewrites in place and cannot move functions between sections.
+if [[ $_bolt == true ]]; then
+  _ldflags+=(-Wl,-z,nopack-relative-relocs -Wl,--emit-relocs)
+else
+  _ldflags+=(-Wl,-z,pack-relative-relocs)
+fi
+
+# The vendored libraries are installed into a private prefix inside $srcdir.
+# srcdir only exists once makepkg calls a build function, so the path is
+# resolved in build() rather than when the PKGBUILD is parsed.
+_static_prefix=''
+
+# _meson_dep <name> <source dir> [meson options...]
+# Configures, compiles and installs one vendored library into the private
+# prefix. --buildtype=release because the package is shipped, and default_library
+# is left to the caller since it is the whole point of the exercise.
+_meson_dep() {
+  local name=$1 src=$2
+  shift 2
+  local dir=$srcdir/build-$name
+
+  msg2 "building vendored $name"
+  # clang explicitly: `cc` on Arch is gcc, and a GCC -flto archive is GCC IR,
+  # which neither mold nor lld can consume when the player is linked.
+  CC=clang CXX=clang++ meson setup "$dir" "$src" \
+    --prefix="$_static_prefix" --libdir=lib --buildtype=release \
+    "${_lto_meson[@]}" -Dc_args="${_dep_cflags[*]}" "$@" || return 1
+  meson compile -C "$dir" || return 1
+  meson install -C "$dir" || return 1
+}
+
+_build_dav1d() {
+  # AV1 decoding for the statically linked FFmpeg. The tools and tests are not
+  # part of the package.
+  _meson_dep dav1d "$srcdir/dav1d-$_dav1dver" \
+    -Ddefault_library=static \
+    -Denable_tools=false -Denable_tests=false -Denable_examples=false \
+    -Denable_docs=false
+}
+
+_build_libass() {
+  # Subtitle rendering. harfbuzz, freetype, fribidi, fontconfig and libunibreak
+  # stay shared libraries of the platform; libass itself is inside the player.
+  _meson_dep libass "$srcdir/libass-$_libassver" \
+    -Ddefault_library=static \
+    -Dtest=disabled -Dcompare=disabled -Dprofile=disabled -Dfuzz=disabled \
+    -Dcheckasm=disabled -Dasm=enabled -Dfontconfig=enabled
+}
+
+_build_libplacebo() {
+  # GPU shader/render library behind vo=gpu-next. Shaderc (SPIR-V compiler) is
+  # used in its shared form: a player that vendors a shader compiler and its
+  # glslang/spirv-tools closure gains megabytes for one rarely used component.
+  #
+  # glad is the submodule the tarball cannot carry; libplacebo puts
+  # 3rdparty/glad on PYTHONPATH and imports it to generate gl.h.
+  local lp=$srcdir/libplacebo-$_libplacebover
+  mkdir -p "$lp/3rdparty"
+  rm -rf "$lp/3rdparty/glad"
+  cp -a "$srcdir"/glad-"$_gladcommit"/ "$lp/3rdparty/glad"
+
+  _meson_dep libplacebo "$lp" \
+    -Ddefault_library=static -Ddemos=false -Dtests=false -Dbench=false -Dfuzz=false \
+    -Dglslang=disabled -Dshaderc=enabled \
+    -Dvulkan=enabled -Dopengl=enabled \
+    -Dlcms=enabled -Dlibdovi=enabled -Dxxhash=enabled -Dunwind=disabled
+}
+
+_build_ffmpeg() {
+  local dir=$srcdir/build-ffmpeg
+  mkdir -p "$dir"
+
+  msg2 'building vendored ffmpeg'
+  # --disable-autodetect keeps the build to what is named below: anything else
+  # the containers happen to have installed (libaom, svt-av1, x264...) would be
+  # linked in as a shared library and take the decoders back out of the package.
+  # --disable-programs skips the ffmpeg/ffprobe/ffplay binaries, which are not
+  # shipped; the library set is what mpv uses. --enable-lto is FFmpeg's own
+  # switch: it adds -flto to both the compile and the link of its libraries,
+  # which a bare -flto in --extra-cflags does not.
+  #
+  # The toolchain is named on the command line because FFmpeg's configure does
+  # not read CC from the environment: it defaults to gcc, and a GCC -flto
+  # archive is GCC IR, which neither mold nor lld can consume at link time.
+  (
+    cd "$dir" &&
+      env PKG_CONFIG_PATH="$_static_prefix/lib/pkgconfig" \
+        "$srcdir/ffmpeg-$_ffmpegver/configure" \
+        --prefix="$_static_prefix" --libdir="$_static_prefix/lib" \
+        --cc=clang --cxx=clang++ --ar=llvm-ar --ranlib=llvm-ranlib --nm=llvm-nm \
+        --enable-static --disable-shared --enable-pic \
+        --disable-debug --disable-doc --disable-stripping --disable-programs \
+        --disable-autodetect --enable-gpl \
+        --enable-gnutls --enable-zlib --enable-libdav1d \
+        --enable-libdrm --enable-vaapi --enable-vdpau --enable-vulkan \
+        --enable-lto --extra-cflags="${_dep_cflags[*]}"
+  ) || return 1
+  make -C "$dir" -j"$(nproc)" || return 1
+  make -C "$dir" install || return 1
+}
+
+# _flatten_vendored_pc
+# A static archive carries no record of its own dependencies, so pkg-config has
+# to be told about them: folding each vendored .pc's private entries into the
+# public ones makes a plain `pkg-config --libs libavcodec` return everything the
+# final link needs. Without it the link would have to pass --static, which would
+# also drag in the private dependencies of the platform's shared libraries.
+_flatten_vendored_pc() {
+  local pc
+  for pc in "$_static_prefix"/lib/pkgconfig/*.pc; do
+    [[ -f $pc ]] || continue
+    sed -i -e 's/^Libs\.private:/Libs:/' -e 's/^Requires\.private:/Requires:/' "$pc"
+  done
+  # libplacebo is C++ (pl_str_parse_double and friends use <charconv>), so its
+  # archive needs the C++ runtime at link time. A consumer's link line is built
+  # from pkg-config, and mpv is a C program whose driver does not add -lstdc++
+  # on its own; naming it in the .pc puts it exactly where the archive is.
+  sed -i '/^Libs:/ { /-lstdc++/! s/$/ -lstdc++/ }' \
+    "$_static_prefix"/lib/pkgconfig/libplacebo.pc
+}
+
+_build_static_stack() {
+  mkdir -p "$_static_prefix"/{lib,include}
+  _build_dav1d || return 1
+  _build_libass || return 1
+  _build_libplacebo || return 1
+  _build_ffmpeg || return 1
+  _flatten_vendored_pc
+}
+
+# mpv's own build options: the same feature set as the repository package, so
+# every libmpv consumer keeps working. default_library stays shared: libmpv.so is
+# this repository's public interface, only the vendored archives are static.
+_mpv_options=(
+  --auto-features auto
+  -Dlibmpv=true
+  -Ddefault_library=shared
+  -Dtests=false
+  -Dmanpage-build=enabled -Dhtml-build=disabled -Dpdf-build=disabled
+  -Dgl-x11=enabled -Dcaca=disabled -Dcdda=enabled -Ddrm=enabled -Ddvbin=enabled
+  -Ddvdnav=enabled -Dlibarchive=enabled -Dopenal=enabled
+  -Dsdl2-audio=enabled -Dsdl2-video=enabled -Dsdl2-gamepad=enabled
+)
+
+# _mpv_build <plain|generate|use>
+# Each stage gets its own build directory: meson caches the compiler arguments,
+# and the profiling flags differ between the three.
+_mpv_build() {
+  local stage=$1
+  local dir=$srcdir/build-mpv-$stage
+  local -a cflags=("${_cflags[@]}") ldflags=("${_ldflags[@]}")
+  local -a extra=()
+
+  if [[ $stage != plain ]] && declare -F profile_cflags >/dev/null; then
+    read -r -a extra <<<"$(profile_cflags "$stage")"
+    cflags+=("${extra[@]}")
+    read -r -a extra <<<"$(profile_ldflags "$stage")"
+    ldflags+=("${extra[@]}")
+  fi
+
+  msg2 "building mpv ($stage)"
+  CC=clang CXX=clang++ PKG_CONFIG_PATH="$_static_prefix/lib/pkgconfig" \
+    meson setup "$dir" "$srcdir/mpv-$pkgver" \
+    --prefix=/usr --libdir=lib --buildtype=release \
+    "${_mpv_options[@]}" "${_lto_meson[@]}" \
+    -Dc_args="${cflags[*]}" \
+    -Dc_link_args="${ldflags[*]}" || return 1
+  meson compile -C "$dir" || return 1
+
+  # The PGO training workload runs the installed tree, so the instrumented build
+  # has to be installed into the profile root the training script is pointed at.
+  if [[ $stage == generate && -n ${PROFILE_ROOT:-} ]]; then
+    DESTDIR="$PROFILE_ROOT" meson install -C "$dir" || return 1
+  fi
+  printf '%s\n' "$stage" >"$srcdir/.mpv-stage"
+  return 0
+}
+
+build() {
+  _static_prefix=$srcdir/static
+  _build_static_stack
+
+  if declare -F profile_pgo_enabled >/dev/null && profile_pgo_enabled; then
+    profile_pgo_prepare
+    if _mpv_build generate && profile_train pgo && profile_pgo_finish; then
+      if ! _mpv_build use; then
+        profile_warn 'PGO rebuild failed; falling back to a plain build'
+        profile_disable_pgo
+        _mpv_build plain
+      fi
+    else
+      profile_warn 'PGO training produced no usable profile; falling back to a plain build'
+      profile_disable_pgo
+      _mpv_build plain
+    fi
+  else
+    _mpv_build plain
+  fi
+}
+
+package() {
+  local stage
+  stage=$(<"$srcdir/.mpv-stage")
+  DESTDIR="$pkgdir" meson install -C "$srcdir/build-mpv-$stage"
+
+  # libmpv.so carries FFmpeg, libass and libplacebo inside it, so the private
+  # entries meson writes for static consumers would name libraries that are not
+  # needed at run time (and are not even installed as separate packages).
+  sed -i -e '/^Requires\.private/d' -e '/^Libs\.private/d' \
+    "$pkgdir"/usr/lib/pkgconfig/mpv.pc
+
+  install -dm755 "$pkgdir"/usr/share/doc/mpv
+  install -m644 "$srcdir/mpv-$pkgver"/DOCS/{encoding.rst,tech-overview.txt} \
+    "$pkgdir"/usr/share/doc/mpv/
+  install -dm755 "$pkgdir"/usr/share/mpv/scripts
+  install -m644 "$srcdir/mpv-$pkgver"/TOOLS/{umpv,mpv_identify.sh,stats-conv.py,idet.sh,lua/*} \
+    "$pkgdir"/usr/share/mpv/scripts/
+
+  # The player is GPL, the vendored libraries keep their own licences.
+  install -Dm644 "$srcdir/mpv-$pkgver"/Copyright \
+    "$pkgdir"/usr/share/licenses/$pkgname/Copyright
+  install -Dm644 "$srcdir/mpv-$pkgver"/LICENSE.GPL \
+    "$pkgdir"/usr/share/licenses/$pkgname/LICENSE.GPL
+  install -Dm644 "$srcdir/mpv-$pkgver"/LICENSE.LGPL \
+    "$pkgdir"/usr/share/licenses/$pkgname/LICENSE.LGPL
+  install -Dm644 "$srcdir/ffmpeg-$_ffmpegver"/COPYING.GPLv2 \
+    "$pkgdir"/usr/share/licenses/$pkgname/LICENSE.FFmpeg-GPLv2
+  install -Dm644 "$srcdir/ffmpeg-$_ffmpegver"/COPYING.LGPLv2.1 \
+    "$pkgdir"/usr/share/licenses/$pkgname/LICENSE.FFmpeg-LGPLv2.1
+  install -Dm644 "$srcdir/libplacebo-$_libplacebover"/LICENSE \
+    "$pkgdir"/usr/share/licenses/$pkgname/LICENSE.libplacebo
+  install -Dm644 "$srcdir/libass-$_libassver"/COPYING \
+    "$pkgdir"/usr/share/licenses/$pkgname/LICENSE.libass
+  install -Dm644 "$srcdir/dav1d-$_dav1dver"/COPYING \
+    "$pkgdir"/usr/share/licenses/$pkgname/LICENSE.dav1d
+
+  # BOLT runs on the installed executable, before makepkg strips it. It is the
+  # one target with a workload behind it; libmpv.so is built from the same
+  # objects, so it already carries the PGO profile, but rewriting it would need
+  # a separate training session that drives the client API, which nothing in
+  # this package uses.
+  if declare -F profile_bolt_enabled >/dev/null && profile_bolt_enabled; then
+    profile_bolt_apply "$pkgdir" usr/bin/mpv
+  fi
+}
