@@ -249,6 +249,13 @@ _ldflags=(
 # up shifted and the result aborts in ld.so with a _dl_setup_hash assertion.
 # --emit-relocs is what puts llvm-bolt in relocation mode; without it BOLT
 # rewrites in place and cannot move functions between sections.
+#
+# mold's call relaxation was ruled out as the cause of the prefix-padded calls
+# BOLT mis-patches, so --no-relax is deliberately not used: it costs the GOT
+# load relaxation for no benefit. The vendored archives are static, so their
+# internal calls are already R_X86_64_PC32 and the linker has nothing to relax
+# there; linking the same objects with --no-relax changed the number of
+# prefix-padded call sites by four (1768 to 1773), i.e. not at all.
 if [[ $_bolt == true ]]; then
   _ldflags+=(-Wl,-z,nopack-relative-relocs -Wl,--emit-relocs)
 else
