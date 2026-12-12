@@ -3,7 +3,7 @@
 
 pkgname=gaze-gui
 pkgver=0.6.1
-pkgrel=2
+pkgrel=3
 pkgdesc='GTK4/Adwaita setup GUI for Gaze'
 arch=('x86_64')
 url='https://gaze.gundulabs.com'

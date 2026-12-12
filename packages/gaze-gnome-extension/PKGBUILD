@@ -3,7 +3,7 @@
 
 pkgname=gaze-gnome-extension
 pkgver=0.6.1
-pkgrel=2
+pkgrel=3
 pkgdesc='GNOME Shell extension for Gaze lock screen face authentication'
 arch=('x86_64')
 url='https://gaze.gundulabs.com'

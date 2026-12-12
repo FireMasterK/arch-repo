@@ -1,7 +1,7 @@
 pkgbase = nvdriver-cachyos
 	pkgdesc = Clean-room Rust NVIDIA kernel driver, precompiled for linux-cachyos
 	pkgver = 0.2.0.r1413.g6a82d2f080
-	pkgrel = 1
+	pkgrel = 2
 	url = https://github.com/nvdriver/nvdriver
 	arch = x86_64
 	license = MIT

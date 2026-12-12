@@ -3,7 +3,7 @@
 
 pkgname=ladybird
 pkgver=2026.50.1
-pkgrel=1
+pkgrel=2
 pkgdesc='Truly independent web browser (alpha release)'
 arch=('x86_64')
 url='https://ladybird.org'

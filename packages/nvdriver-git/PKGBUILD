@@ -12,7 +12,7 @@
 
 pkgname=nvdriver-git
 pkgver=0.2.0.r1413.g6a82d2f080
-pkgrel=1
+pkgrel=2
 pkgdesc='Clean-room Rust NVIDIA kernel driver, DKMS-built (development snapshot)'
 arch=('x86_64')
 url='https://github.com/nvdriver/nvdriver'

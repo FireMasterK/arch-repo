@@ -5,7 +5,7 @@
 
 pkgname=kache
 pkgver=2.5.1
-pkgrel=3
+pkgrel=4
 pkgdesc='Zero-copy, content-addressed build cache for Rust, C/C++ and CUDA'
 arch=('x86_64')
 url='https://github.com/kunobi-ninja/kache'
