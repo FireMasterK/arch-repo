@@ -11,7 +11,7 @@ arch=('x86_64')
 url='https://github.com/kunobi-ninja/kache'
 license=('Apache-2.0')
 depends=('gcc-libs' 'glibc')
-makedepends=('cargo' 'clang' 'llvm' 'mold' 'rust')
+makedepends=('cargo' 'clang' 'lld' 'llvm' 'mold' 'rust')
 # Arch's LTOFLAGS add -flto=auto to CFLAGS. That reaches the cc crate's C code
 # (zstd, ring, SQLite, blake3), and with clang it produces LLVM bitcode that the
 # gcc driver cargo links its build scripts with cannot read: the link fails with
@@ -37,14 +37,30 @@ fi
 # -march=native so the package stays portable, and linked with mold. The
 # Kache workspace is pure Rust: cargo owns the final link, so these are rustc
 # flags rather than CFLAGS.
+#
+# The profiled build links with lld instead. mold turns CET's PLT header into
+# "endbr64; push r11; push GOT+8; jmp GOT+16", which is 18 bytes, and every stub
+# behind it is then off the 16-byte grid llvm-bolt assumes: it disassembles .plt
+# at fixed 16-byte offsets and stops on the byte that lands mid-instruction
+# ("unable to disassemble instruction in PLT section .plt at offset 0x10"). lld
+# keeps the header a single 16-byte "push; jmp; nop" and puts each stub's
+# endbr64 in a separate .plt.sec, which is the layout BOLT was written for.
+_bolt=false
+if declare -F profile_bolt_enabled >/dev/null && profile_bolt_enabled; then
+  _bolt=true
+fi
+_linker=mold
+if [[ $_bolt == true ]]; then
+  _linker=lld
+fi
 _rustflags=(
   -C target-cpu=x86-64-v3
-  -C link-arg=-fuse-ld=mold
+  "-C link-arg=-fuse-ld=$_linker"
   -C link-arg=-Wl,--as-needed
 )
 # BOLT's instrumentation needs relocation entries for every function it
 # rewrites; rustc does not keep them unless asked.
-if declare -F profile_bolt_enabled >/dev/null && profile_bolt_enabled; then
+if [[ $_bolt == true ]]; then
   _rustflags+=(-C link-arg=-Wl,--emit-relocs)
 fi
 
@@ -63,8 +79,8 @@ _cargo_build() {
     rustflags+=" $(profile_rustflags "$stage")"
   fi
   # Upstream's release profile strips symbols, which both hides the names BOLT
-  # needs and makes mold reject --emit-relocs ("--strip-all may not be used
-  # with --emit-relocs"). makepkg strips the package afterwards anyway.
+  # needs and makes the linker reject --emit-relocs ("--strip-all may not be
+  # used with --emit-relocs"). makepkg strips the package afterwards anyway.
   # CC/CXX point the cc crate's C code at clang, so anything cargo compiles
   # itself comes from the same LLVM that builds the Rust.
   CC=clang CXX=clang++ CARGO_PROFILE_RELEASE_STRIP=false \
@@ -94,11 +110,11 @@ _install_tree() {
 prepare() {
   cd "$_upstream"
 
-  # The embedded build-script launcher is compiled with -Cstrip=symbols, and
-  # mold refuses --strip-all together with the --emit-relocs that BOLT needs
+  # The embedded build-script launcher is compiled with -Cstrip=symbols, and the
+  # linker refuses --strip-all together with the --emit-relocs that BOLT needs
   # for a PIE binary. The launcher is a few hundred bytes; keeping its symbols
   # costs nothing.
-  if declare -F profile_bolt_enabled >/dev/null && profile_bolt_enabled; then
+  if [[ $_bolt == true ]]; then
     sed -i 's/"-Cdebuginfo=0", "-Cstrip=symbols"/"-Cdebuginfo=0"/' launcher/compile.rs
   fi
 }

@@ -38,6 +38,7 @@ makedepends=(
   libadwaita
   libspelling
   meson
+  lld
   mold
   pango
   yelp-tools
@@ -67,31 +68,58 @@ fi
 #
 # clang is the compiler here: the same LLVM backend rustc uses for the Rust
 # packages in this repository, which makes the PGO counters a single format
-# (see profile.conf) and lets mold do the LTO itself.
+# (see profile.conf) and lets the linker do the LTO itself.
+_bolt=false
+if declare -F profile_bolt_enabled >/dev/null && profile_bolt_enabled; then
+  _bolt=true
+fi
 _cflags=(
   -march=x86-64-v3 -mtune=generic -O3 -pipe
-  -fno-plt -fexceptions
+  -fexceptions
   -Wp,-D_FORTIFY_SOURCE=3 -Wformat -Werror=format-security
   -fstack-clash-protection -fcf-protection
 )
+# -fno-plt makes clang call external functions through the GOT
+# (call *foo@GOTPCREL), and mold relaxes that call into a direct one while
+# keeping its six-byte encoding by prepending a 0x40 REX prefix. BOLT reads such
+# a call as starting at the prefix, so its relocation pass writes the new
+# displacement one byte early and overwrites the 0xe8 opcode (see
+# scripts/bolt-reloc-audit.py). Plain builds keep the flag; a BOLT build drops
+# it. scripts/profile.sh scrubs the flag out of CFLAGS/CXXFLAGS, but this build
+# passes its own array to meson, so the decision belongs here.
+if [[ $_bolt == false ]]; then
+  _cflags+=(-fno-plt)
+fi
+# The profiled build links with lld rather than mold. mold turns CET's PLT
+# header into "endbr64; push r11; push GOT+8; jmp GOT+16", which is 18 bytes,
+# and every stub behind it is then off the 16-byte grid llvm-bolt assumes: it
+# disassembles .plt at fixed 16-byte offsets and stops on the byte that lands
+# mid-instruction ("unable to disassemble instruction in PLT section .plt at
+# offset 0x10"). lld keeps the header a single 16-byte "push; jmp; nop" and puts
+# each stub's endbr64 in a separate .plt.sec, which is the layout BOLT was
+# written for.
+_linker=mold
+if [[ $_bolt == true ]]; then
+  _linker=lld
+fi
 _ldflags=(
   -Wl,-O1 -Wl,--sort-common -Wl,--as-needed
   -Wl,-z,relro -Wl,-z,now
-  -fuse-ld=mold
+  "-fuse-ld=$_linker"
 )
 # Packed relative relocations are the default on Arch, but BOLT's ELF writer
 # does not understand DT_RELR: it drops the RELRSZ tag, the dynamic table ends
 # up shifted and the result dies in ld.so before main(). Plain builds keep the
 # packed relocations; profiled ones trade a few KiB of relocation table for a
 # binary that starts.
-if declare -F profile_bolt_enabled >/dev/null && profile_bolt_enabled; then
+if [[ $_bolt == true ]]; then
   _ldflags+=(-Wl,-z,nopack-relative-relocs)
 else
   _ldflags+=(-Wl,-z,pack-relative-relocs)
 fi
 # gcc's -flto=auto spreads the LTO over the jobserver; clang's equivalent is
 # ThinLTO, which keeps the per-function summaries that the link step can then
-# parallelise (mold does).
+# parallelise (mold and lld both do).
 _lto=(-flto=thin)
 
 _upstream="${_pkgname}-${pkgver}"

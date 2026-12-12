@@ -11,6 +11,7 @@ pkgbase = lightning-matrix
 	makedepends = gst-plugins-base
 	makedepends = gstreamer
 	makedepends = libsecret
+	makedepends = lld
 	makedepends = mold
 	makedepends = ninja
 	makedepends = openssl

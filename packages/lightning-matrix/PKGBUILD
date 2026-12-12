@@ -33,6 +33,7 @@ makedepends=(
   gst-plugins-base
   gstreamer
   libsecret
+  lld
   mold
   ninja
   openssl
@@ -96,10 +97,22 @@ if [[ $_bolt == false ]]; then
   _cflags+=(-fno-plt)
 fi
 _cxxflags=("${_cflags[@]}" -Wp,-D_GLIBCXX_ASSERTIONS)
+# The profiled build links with lld rather than mold. mold turns CET's PLT
+# header into "endbr64; push r11; push GOT+8; jmp GOT+16", which is 18 bytes,
+# and every stub behind it is then off the 16-byte grid llvm-bolt assumes: it
+# disassembles .plt at fixed 16-byte offsets and stops on the byte that lands
+# mid-instruction ("unable to disassemble instruction in PLT section .plt at
+# offset 0x10"). lld keeps the header a single 16-byte "push; jmp; nop" and puts
+# each stub's endbr64 in a separate .plt.sec, which is the layout BOLT was
+# written for.
+_linker=mold
+if [[ $_bolt == true ]]; then
+  _linker=lld
+fi
 _ldflags=(
   -Wl,-O1 -Wl,--sort-common -Wl,--as-needed
   -Wl,-z,relro -Wl,-z,now
-  -fuse-ld=mold
+  "-fuse-ld=$_linker"
 )
 # Packed relative relocations are the default on Arch, but BOLT's ELF writer
 # does not understand DT_RELR: it drops the RELRSZ tag, the dynamic table ends
@@ -125,10 +138,10 @@ fi
 # clang's spelling of gcc's -flto=auto is ThinLTO: the same per-function
 # summaries, linked in parallel by mold, instead of one whole-program job.
 _lto=(-flto=thin)
-# Same CPU baseline for the Rust SDK. `-fuse-ld=mold` only affects the
-# executables rustc links itself (build scripts and proc macros); the SDK is a
-# static library the C++ link consumes.
-_rustflags=(-C target-cpu=x86-64-v3 -C link-arg=-fuse-ld=mold)
+# Same CPU baseline and the same linker for the Rust SDK. The linker flag only
+# affects the executables rustc links itself (build scripts and proc macros);
+# the SDK is a static library the C++ link consumes.
+_rustflags=(-C target-cpu=x86-64-v3 "-C link-arg=-fuse-ld=$_linker")
 
 _upstream="lightning-${pkgver}"
 

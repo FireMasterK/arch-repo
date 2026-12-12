@@ -17,6 +17,7 @@ pkgbase = gnome-text-editor-without-save-dialog
 	makedepends = libadwaita
 	makedepends = libspelling
 	makedepends = meson
+	makedepends = lld
 	makedepends = mold
 	makedepends = pango
 	makedepends = yelp-tools

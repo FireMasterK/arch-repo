@@ -7,6 +7,7 @@ pkgbase = kache
 	license = Apache-2.0
 	makedepends = cargo
 	makedepends = clang
+	makedepends = lld
 	makedepends = llvm
 	makedepends = mold
 	makedepends = rust
