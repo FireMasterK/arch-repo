@@ -1,7 +1,7 @@
 pkgbase = mpv
 	pkgdesc = a free, open source, and cross-platform media player (statically linked media stack)
 	pkgver = 0.42.0
-	pkgrel = 2
+	pkgrel = 3
 	epoch = 2
 	url = https://mpv.io/
 	arch = x86_64
