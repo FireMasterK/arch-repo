@@ -22,7 +22,7 @@ pkgname=mpv
 # itself lives in .PKGINFO, which is what pacman compares.
 epoch=2
 pkgver=0.42.0
-pkgrel=4
+pkgrel=7
 pkgdesc='a free, open source, and cross-platform media player (statically linked media stack)'
 arch=('x86_64')
 url='https://mpv.io/'
@@ -154,7 +154,12 @@ makedepends=(
   zimg
   zlib
 )
-optdepends=('yt-dlp: for video-sharing websites playback')
+optdepends=(
+  'yt-dlp: for video-sharing websites playback'
+  # FFmpeg here is built with NVDEC/NVENC, which load the driver's libcuda at
+  # run time; Arch's ffmpeg carries the same hint.
+  'nvidia-utils: Nvidia NVDEC/NVENC support'
+)
 provides=('libmpv.so')
 options=('!debug')
 
@@ -359,6 +364,17 @@ _build_ffmpeg() {
   # switch: it adds -flto to both the compile and the link of its libraries,
   # which a bare -flto in --extra-cflags does not.
   #
+  # NVDEC and NVENC match what Arch's ffmpeg enables, so `--hwdec=nvdec` works
+  # the same way with this player as with the repository's. --disable-autodetect
+  # also switches off the ffnvcodec dependency that would otherwise be found on
+  # its own, so it is named explicitly or configure refuses with "nvdec
+  # requested, but not all dependencies are satisfied: ffnvcodec". The headers
+  # are build-time only: ffnvcodec dlopens libcuda.so.1, which is why
+  # nvidia-utils is an optdepends and not a dependency. --enable-cuda-llvm
+  # brings the CUDA filters (scale_cuda and friends) that the same headers
+  # describe; clang, already the compiler here, turns their kernels into PTX at
+  # build time.
+  #
   # The toolchain is named on the command line because FFmpeg's configure does
   # not read CC from the environment: it defaults to gcc, and a GCC -flto
   # archive is GCC IR, which neither mold nor lld can consume at link time.
@@ -376,6 +392,7 @@ _build_ffmpeg() {
         --disable-autodetect --enable-gpl \
         --enable-gnutls --enable-zlib --enable-libdav1d \
         --enable-libdrm --enable-vaapi --enable-vdpau --enable-vulkan \
+        --enable-cuda-llvm --enable-ffnvcodec --enable-nvdec --enable-nvenc \
         --enable-lto --extra-cflags="${_dep_cflags[*]}" \
         --extra-ldflags="${_dep_ldflags[*]}"
   ) || return 1
