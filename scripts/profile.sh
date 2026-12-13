@@ -27,6 +27,12 @@
 #   PROFILE_BOLT_ARGS  extra llvm-bolt options for executables
 #   PROFILE_BOLT_SO_ARGS  extra llvm-bolt options for shared objects
 #   PROFILE_BOLT_PROBES  shell snippets a rewritten binary must still pass
+#   PROFILE_BOLT_START  associative array: package-relative path -> shell snippet
+#                      run as `bash -c "$snippet" _ "$binary" "$pkgdir"` in place
+#                      of the default `--version` check. A daemon that has no
+#                      `--version` flag uses this to start, exercise a real code
+#                      path and exit cleanly. A non-zero status rolls the rewrite
+#                      back.
 #
 # The build driver sets PROFILE_ENABLE. Without it this file stays inert, so a
 # plain `makepkg` or `makepkg --printsrcinfo` behaves exactly as before.
@@ -79,6 +85,9 @@ profile_defaults() {
   fi
   if ! declare -p PROFILE_BOLT_PROBES >/dev/null 2>&1; then
     PROFILE_BOLT_PROBES=()
+  fi
+  if ! declare -p PROFILE_BOLT_START >/dev/null 2>&1; then
+    declare -gA PROFILE_BOLT_START=()
   fi
 }
 
@@ -777,6 +786,120 @@ _profile_bolt_audit() {
   esac
 }
 
+# _profile_bolt_text_mib <binary>
+# Prints the size of the binary's .text section in MiB.
+_profile_bolt_text_mib() {
+  local size
+  size=$(readelf -SW "$1" 2>/dev/null |
+    awk '{ for (i = 1; i <= NF; i++) if ($i == ".text") { print $(i + 4); exit } }')
+  [[ -n $size ]] || return 1
+  printf '%d' $(( (16#$size + 1048575) / 1048576 ))
+}
+
+# _profile_bolt_needs_hot_list <binary>
+# True when the binary holds enough code that the unrestricted instrumentation
+# pass is expected to run out of memory. Across the builds so far llvm-bolt's
+# peak is roughly 200 MiB per MiB of .text: a 21 MiB player needs 3.5 GiB, and
+# a statically linked 90 MiB Qt client is killed on a 16 GiB runner at every
+# level of parallelism. The pass is not worth starting when that does not fit
+# in half of the memory the machine has free.
+_profile_bolt_needs_hot_list() {
+  local text avail
+  text=$(_profile_bolt_text_mib "$1") || return 1
+  avail=$(awk '/^MemAvailable:/ { print int($2 / 1024); exit }' /proc/meminfo 2>/dev/null)
+  [[ -n $avail ]] || return 1
+  (( text * 200 > avail * 50 / 100 ))
+}
+
+# _profile_bolt_hot_list <profdata> <out> <keep>
+# Writes, one name per line, the functions to hand BOLT as a list, hottest
+# first, named the way BOLT matches them against the symbol table. <keep> is
+# either "all", meaning every function the compiler profile saw execute at
+# least once, or a divisor such as 2 for the hottest half of those.
+#
+# BOLT only skips cold functions when it is given a profile, and the
+# instrumentation pass by definition runs before one exists, so this is how that
+# pass gets told what the compiler already knows: the functions the training ran
+# are the ones worth disassembling, and everything else is as cold as a
+# perf-based profile would have shown it to be.
+_profile_bolt_hot_list() {
+  local profdata=$1 out=$2 keep=$3
+  [[ -s $profdata ]] || return 1
+  command -v llvm-profdata >/dev/null || return 1
+  # The report has two shapes: a frontend profile prints "Function count:" for
+  # every function, while an IR profile (which is what a Rust build produces)
+  # prints only the block counts, the largest of which is the function's own
+  # entry count.
+  llvm-profdata show --all-functions --counts "$profdata" 2>>"$out.log" |
+    awk '
+      function flush() {
+        if (name == "") return
+        if (fncount != "") print fncount "\t" name
+        else if (maxblock != "") print maxblock "\t" name
+        name = ""; fncount = ""; maxblock = ""
+      }
+      /^  [^ ]/ {
+        flush()
+        name = substr($0, 3)
+        sub(/:$/, "", name)
+        next
+      }
+      /^[[:space:]]+Function count: / { fncount = $3; next }
+      /^[[:space:]]+Block counts: \[/ {
+        counts = $0
+        sub(/.*\[/, "", counts)
+        sub(/\].*/, "", counts)
+        maxblock = 0
+        fields = split(counts, part, /,[[:space:]]*/)
+        for (i = 1; i <= fields; i++)
+          if (part[i] + 0 > maxblock) maxblock = part[i] + 0
+        next
+      }
+      END { flush() }
+    ' |
+    # A function the training never entered is the definition of cold.
+    awk '$1 + 0 > 0' |
+    sort -k1,1nr |
+    awk -v keep="$keep" '
+      { n++; name[n] = $2 }
+      END {
+        if (n == 0) exit 1
+        limit = n
+        if (keep != "all") {
+          limit = int(n / keep)
+          if (limit < 1) limit = 1
+        }
+        for (i = 1; i <= limit; i++) print name[i]
+      }
+    ' |
+    # A profile names a function "<file>;<symbol>" (IR) or "<file>:<symbol>"
+    # (frontend); the symbol is what the binary's symbol table holds.
+    sed 's/^.*[;:]//' >"$out"
+  [[ -s $out ]]
+}
+
+# _profile_bolt_exec <workdir> <log> <peak-var> <command>...
+# Runs one llvm-bolt invocation from <workdir>, appends its output to <log>, and
+# stores the process' peak resident set (MiB) in <peak-var>. BOLT keeps a
+# disassembly of every function it is handed, so its working set is what decides
+# whether it survives on a small runner. The number is the only evidence a run
+# that was killed leaves behind, and it is what a later build can be compared
+# against.
+_profile_bolt_exec() {
+  local dir=$1 log=$2 out=$3
+  shift 3
+  ( cd "$dir" && exec "$@" ) >>"$log" 2>&1 &
+  local pid=$! hi=0 rc=0 value
+  while kill -0 "$pid" 2>/dev/null; do
+    value=$(sed -n 's/^VmHWM:[[:space:]]*\([0-9]*\).*/\1/p' "/proc/$pid/status" 2>/dev/null)
+    [[ -n $value ]] && (( value > hi )) && hi=$value
+    sleep 0.2
+  done
+  wait "$pid" || rc=$?
+  printf -v "$out" '%d' $(( hi / 1024 ))
+  return "$rc"
+}
+
 # profile_bolt_apply <pkgdir> <package-relative binary>...
 # Instruments the installed binaries, runs the training workload against the
 # package tree, then rewrites each binary with its merged profile. A target
@@ -829,28 +952,79 @@ profile_bolt_apply() {
     id=${rel//\//_}
     ids[$rel]=$id
     cp -a "$bin" "$work/orig/$id"
-    # llvm-bolt occasionally dies instrumenting a large binary on the first
-    # attempt and succeeds on the next; a retry keeps that from costing the
-    # whole optimisation.
-    local attempt instrumented=false
+    # llvm-bolt keeps a disassembly of every function it is handed for the whole
+    # run, and without a profile it cannot tell cold code from hot. Asking for
+    # less parallelism does not move that peak, so a large binary is offered
+    # less code instead: --funcs-file-no-regex limits the pass to functions the
+    # compiler profile saw execute, and each retry keeps the hottest half of
+    # what the previous one tried. The retries are what calibrate the machine's
+    # real ceiling; nothing else predicts it well enough to pick a size up front.
+    #
+    # The instrumented binary reserves its counter buffer with mmap and commits
+    # only the pages the counts land on, so the 1 GiB below costs address space
+    # rather than memory unless the counts really need it; llvm-bolt's 100 MiB
+    # default is sized for a single function's worth of counters.
+    local attempt instrumented=false peak=0 rc=0 keep='' hot_file=''
+    local -a ladder=('' '--tasks-per-thread=1' '--no-threads')
+    if _profile_bolt_needs_hot_list "$bin"; then
+      # The ladder needs the compiler's profile to know what to leave out; without
+      # one there is nothing better to try than the plain pass.
+      if [[ -s $PROFILE_DIR/merged.profdata ]] && command -v llvm-profdata >/dev/null; then
+        profile_log "$rel holds code too large for the plain pass; starting from the functions the training ran"
+        ladder=(all 2 4 8)
+      else
+        profile_warn "no compiler profile to limit the pass for $rel with; trying it unabridged"
+      fi
+    fi
     # BOLT records the command line it was given inside the output binary, and
     # makepkg flags any package file that mentions $srcdir. Running from the
     # workspace with relative paths keeps that record free of build paths.
     if [[ ! -e $work/libbolt_rt_instr.a ]]; then
       cp -f "$PROFILE_BOLT_RUNTIME" "$work/libbolt_rt_instr.a"
     fi
-    for attempt in 1 2; do
-      if ( cd "$work" && llvm-bolt "orig/$id" --instrument \
+    for attempt in "${ladder[@]}"; do
+      local -a lean=() restrict=()
+      case $attempt in
+      all | [0-9]*) keep=$attempt ;;
+      # The empty entry is the unrestricted pass with llvm-bolt's own threading.
+      '') ;;
+      *) lean=("$attempt") ;;
+      esac
+      if [[ -n $keep ]]; then
+        if ! _profile_bolt_hot_list "$PROFILE_DIR/merged.profdata" \
+          "$work/hot-$id.txt" "$keep"; then
+          profile_warn "could not derive a hot function list for $rel"
+          head -n 3 "$work/hot-$id.txt.log" 2>/dev/null | sed 's/^/    /' >&2 || true
+          break
+        fi
+        restrict=(--funcs-file-no-regex="hot-$id.txt")
+        hot_file=$work/hot-$id.txt
+        if [[ $keep == all ]]; then
+          profile_log "instrumenting $rel from the $(wc -l <"$hot_file") functions the training ran"
+        else
+          profile_log "instrumenting $rel from the hottest $(wc -l <"$hot_file") functions the training ran"
+        fi
+      fi
+      rc=0
+      _profile_bolt_exec "$work" "$work/instrument-$id.log" peak \
+        llvm-bolt "orig/$id" --instrument \
         --runtime-instrumentation-lib=libbolt_rt_instr.a \
         --instrumentation-file="$work/fdata/$id.fdata" \
         --instrumentation-file-append-pid \
         --instrumentation-sleep-time="${PROFILE_BOLT_SLEEP_TIME:-5}" \
         --instrumentation-no-counters-clear \
-        -o "instrumented/$id" ) >>"$work/instrument-$id.log" 2>&1; then
+        --instrumentation-max-size=0x40000000 \
+        "${lean[@]}" "${restrict[@]}" \
+        -o "instrumented/$id" || rc=$?
+      ((rc == 0)) && {
         instrumented=true
         break
+      }
+      if ((rc == 137 || rc == 9)); then
+        profile_warn "instrumenting $rel ran out of memory at ${peak} MiB (attempt $attempt)"
+      else
+        profile_warn "instrumenting $rel failed with status $rc (attempt $attempt)"
       fi
-      profile_warn "instrumenting $rel failed (attempt $attempt)"
     done
     if [[ $instrumented != true ]]; then
       profile_warn "could not instrument $rel"
@@ -865,7 +1039,11 @@ profile_bolt_apply() {
       continue
     fi
     rels+=("$rel")
-    profile_log "instrumented $rel"
+    if [[ -n $hot_file ]]; then
+      profile_log "instrumented $rel (${peak} MiB peak, $(wc -l <"$hot_file") functions of profile)"
+    else
+      profile_log "instrumented $rel (${peak} MiB peak)"
+    fi
   done
 
   if ((${#rels[@]} == 0)); then
@@ -928,8 +1106,22 @@ profile_bolt_apply() {
     else
       args=("${PROFILE_BOLT_ARGS[@]}")
     fi
-    if ( cd "$work" && llvm-bolt "orig/$id" -data "fdata/$id.merged" \
-      -o "out/$id" "${args[@]}" ) >>"$work/optimize-$id.log" 2>&1; then
+    # The rewrite disassembles the binary again. With a profile in hand BOLT can
+    # leave cold functions alone, which is what keeps this pass smaller than the
+    # instrumentation one, but the same memory ceiling applies to a large enough
+    # binary, so a failure is retried with one task per thread.
+    local peak=0 rc=0
+    _profile_bolt_exec "$work" "$work/optimize-$id.log" peak \
+      llvm-bolt "orig/$id" -data "fdata/$id.merged" \
+      -o "out/$id" "${args[@]}" || rc=$?
+    if ((rc != 0)); then
+      profile_warn "llvm-bolt failed for $rel at ${peak} MiB (status $rc); retrying with one task per thread"
+      rc=0
+      _profile_bolt_exec "$work" "$work/optimize-$id.log" peak \
+        llvm-bolt "orig/$id" -data "fdata/$id.merged" -o "out/$id" \
+        --tasks-per-thread=1 "${args[@]}" || rc=$?
+    fi
+    if ((rc == 0)); then
       # A rewrite can be silently wrong in a way `--version` cannot see: if the
       # link relaxed a call into a prefix-padded instruction, BOLT writes its
       # displacement over the opcode, and the result only crashes when that
@@ -949,9 +1141,18 @@ profile_bolt_apply() {
       # load check and by the relocation audit above.
       local verified=true
       if [[ ${PROFILE_BOLT_VERIFY:-true} == true ]]; then
-        if ! _profile_binary_runs "$bin"; then
+        if [[ -n ${PROFILE_BOLT_START[$rel]:-} ]]; then
+          if ! ( cd "${TMPDIR:-/tmp}" &&
+            timeout "${PROFILE_BOLT_VERIFY_TIMEOUT:-30}" \
+              bash -c "${PROFILE_BOLT_START[$rel]}" _ "$bin" "$pkgdir" ) \
+            >>"$PROFILE_DIR/logs/bolt-start.log" 2>&1; then
+            verified=false
+          fi
+        elif ! _profile_binary_runs "$bin"; then
           verified=false
-        elif ! _profile_is_shared "$bin" && ! _profile_binary_probes "$bin"; then
+        fi
+        if [[ $verified == true ]] && ! _profile_is_shared "$bin" &&
+          ! _profile_binary_probes "$bin"; then
           verified=false
         fi
       fi
@@ -961,7 +1162,7 @@ profile_bolt_apply() {
         profile_warn "the optimised $rel failed verification; keeping the build it was made from"
         continue
       fi
-      profile_log "BOLT applied to $rel"
+      profile_log "BOLT applied to $rel (${peak} MiB peak)"
       grep -E 'BOLT-INFO: (Functions|Basic blocks|.*execution profile)' \
         "$work/optimize-$id.log" >>"$PROFILE_DIR/stats.txt" 2>/dev/null || true
       printf 'BOLT %s: %s bytes of profile\n' "$rel" \
