@@ -11,6 +11,7 @@ smoke-logs/
 .s3-delete.txt
 packages/*/src/
 packages/*/pkg/
+packages/*/.cache/
 *.pkg.tar.zst
 *.pkg.tar.zst.sig
 __pycache__/

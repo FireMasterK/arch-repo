@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Resolve the latest Gaze release and update this package's PKGBUILD.
+# Resolve the latest Gaze release and update this PKGBUILD.
 #
-# Upstream publishes ready-made Arch packages on GitHub. Because this wrapper
-# reuses upstream's .INSTALL (the PAM setup), the hook is refreshed from the new
-# package whenever the version changes, so it cannot go stale.
+# The package builds from the tagged source tree (the release assets are
+# prebuilt Arch packages, which this repository no longer ships), so the source
+# URL needs only the tag. The Arch maintainer scriptlet still comes from
+# upstream, because it owns the PAM stack setup.
 set -euo pipefail
 
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
@@ -23,10 +24,9 @@ release_url=$(curl "${curl_opts[@]}" --head -o /dev/null -w '%{url_effective}' -
   die "gaze: unexpected latest release URL: $release_url"
 version=${BASH_REMATCH[1]}
 
-asset="gaze-${version}-1-x86_64.pkg.tar.zst"
-asset_url="https://github.com/GunduLabs/gaze/releases/download/v${version}/${asset}"
-curl "${curl_opts[@]}" --head -o /dev/null -A "$ua" "$asset_url" ||
-  die "gaze: ${asset} is missing from release v${version}"
+source_url="https://github.com/GunduLabs/gaze/archive/refs/tags/v${version}.tar.gz"
+curl "${curl_opts[@]}" --head -o /dev/null -A "$ua" "$source_url" ||
+  die "gaze: no source tarball for v${version}"
 
 current=$(pkgvar "$pkgbuild" pkgver)
 
@@ -35,21 +35,30 @@ if [[ $current == "$version" ]]; then
   exit 0
 fi
 
-# The .INSTALL is upstream's; refresh it from the release this update ships.
-# bsdtar is what the build container uses, but the plan runner may not have it,
-# in which case the checked-in copy stays and the build still works.
-if command -v bsdtar >/dev/null 2>&1; then
-  tmp=$(mktemp -d)
-  trap 'rm -rf "$tmp"' EXIT
-  fetch "$ua" "${curl_opts[@]}" -o "$tmp/$asset" "$asset_url" ||
-    die "gaze: failed to download $asset"
-  bsdtar -xOf "$tmp/$asset" .INSTALL >"$tmp/install" 2>/dev/null ||
-    die "gaze: $asset has no .INSTALL"
-  [[ -s $tmp/install ]] || die "gaze: $asset has an empty .INSTALL"
-  mv -f "$tmp/install" "$here/gaze.install"
-else
-  log 'gaze: bsdtar is unavailable, keeping the checked-in .INSTALL'
-fi
+# The .INSTALL is upstream's Arch scriptlet. Their release tooling wraps the
+# bare postinst/prerm bodies in the hook functions pacman calls, so the same
+# wrapping is reproduced here from the source tree the update ships; copying a
+# scriptlet verbatim would install a file whose hooks never run.
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+curl "${curl_opts[@]}" -o "$tmp/gaze.tar.gz" -A "$ua" "$source_url" ||
+  die "gaze: failed to download the source tarball"
+for part in postinst prerm; do
+  tar -xOzf "$tmp/gaze.tar.gz" \
+    "gaze-${version}/packaging/scriptlets/${part}-arch.sh" >"$tmp/$part.sh" ||
+    die "gaze: source tarball has no Arch ${part} scriptlet"
+  [[ -s $tmp/$part.sh ]] || die "gaze: Arch ${part} scriptlet is empty"
+done
+{
+  printf 'function post_install() {\n'
+  cat "$tmp/postinst.sh"
+  printf '\n}\n\nfunction post_upgrade() {\n'
+  cat "$tmp/postinst.sh"
+  printf '\n}\n\nfunction pre_remove() {\n'
+  cat "$tmp/prerm.sh"
+  printf '\n}\n\n'
+} >"$tmp/install"
+mv -f "$tmp/install" "$here/gaze.install"
 
 set_pkgvar "$pkgbuild" pkgver "$version"
 set_pkgvar "$pkgbuild" pkgrel 1

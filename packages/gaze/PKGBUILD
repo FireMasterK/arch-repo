@@ -1,5 +1,8 @@
 # Maintainer: Kavin <20838718+FireMasterK@users.noreply.github.com>
-# Based on the AUR gaze-bin package.
+# Source build of the Gaze daemon, CLI and PAM module. Upstream's release
+# assets are already-built Arch packages; this package compiles the tagged
+# source with a static OpenCV, then optionally applies PGO + BOLT (see
+# profile.conf). The packaged file list matches upstream's Arch package.
 
 pkgname=gaze
 pkgver=0.6.2
@@ -18,23 +21,202 @@ depends=(
   tpm2-tss
   zlib
 )
+# gaze-vision's OpenCV bindings are generated with libclang, and the daemon
+# links a pinned static OpenCV built by upstream's script. The Rust workspace
+# needs GStreamer, PAM and TPM headers; the remaining tools stage ONNX Runtime
+# and the profile build.
+makedepends=(
+  cargo
+  clang
+  cmake
+  curl
+  gst-plugins-base
+  gstreamer
+  lld
+  llvm
+  openssl
+  pam
+  pkgconf
+  rust
+  tpm2-tss
+  unzip
+  zlib
+)
 # The AUR's gaze-bin is the same upstream package and installs the same files.
 conflicts=('gaze-bin')
 backup=('etc/dbus-1/system.d/com.gundulabs.Gaze.conf' 'etc/gaze/config.toml')
 install='gaze.install'
-options=('!strip' '!debug')
+# makepkg strips the installed binaries after package(), which is exactly what
+# we want: BOLT needs symbols, the package does not. Arch's LTO flags do not
+# reach Rust here and would only add LLVM bitcode to the static OpenCV archive.
+options=('!debug' '!lto')
 
-# Updated by update.sh from GitHub releases. Upstream publishes an Arch package
-# already, which is repacked here so this repository owns versioning and the
-# install hook.
-_pkg="gaze-${pkgver}-1-x86_64.pkg.tar.zst"
-source=("${_pkg}::https://github.com/GunduLabs/gaze/releases/download/v${pkgver}/${_pkg}")
-sha256sums=('47c3d2930cf553d1224c02f2307ea9cefcdf6eeef065463078ec322b7eb7f6bd')
+# Optional PGO + BOLT build. scripts/build-package.sh exports PROFILE_LIB and
+# PROFILE_ENABLE when it runs a profiled build; a plain makepkg never sources
+# these files and produces the same package as before.
+_profile_conf=${startdir:-$(dirname -- "${BASH_SOURCE[0]}")}/profile.conf
+if [[ -r ${PROFILE_LIB:-} ]]; then
+  # shellcheck source=../../scripts/profile.sh
+  source "$PROFILE_LIB"
+  [[ -r $_profile_conf ]] && source "$_profile_conf"
+fi
+if declare -F profile_defaults >/dev/null; then
+  profile_defaults
+fi
+
+_upstream="gaze-${pkgver}"
+_opencv_version=4.14.0
+_ort_version=1.32.0
+
+source=("${_upstream}.tar.gz::https://github.com/GunduLabs/gaze/archive/refs/tags/v${pkgver}.tar.gz")
+sha256sums=('99776788c45f8df1080eb0301bb933ed922a8402a6f190bb6f894f08e7610736')
+
+# BOLT needs relocations and a linker whose PLT layout llvm-bolt understands.
+# lld keeps the 16-byte PLT header mold turns into an 18-byte one; see
+# packages/kache/PKGBUILD for the full explanation. PIE stays enabled: this is
+# an authentication daemon, and BOLT does not require -no-pie.
+_bolt=false
+if declare -F profile_bolt_enabled >/dev/null && profile_bolt_enabled; then
+  _bolt=true
+fi
+_rustflags=(
+  -C target-cpu=x86-64-v3
+  -C link-arg=-fuse-ld=lld
+  -C link-arg=-Wl,--as-needed
+)
+if [[ $_bolt == true ]]; then
+  _rustflags+=(-C link-arg=-Wl,--emit-relocs)
+fi
+
+# OpenCV is built and cached outside $srcdir. Its CMake install prefix is
+# compiled into cv::getBuildInformation(), and a prefix below $srcdir would
+# leave an absolute build path in the packaged binaries (makepkg rejects those).
+_gaze_opencv_dir() { printf '%s/.cache/opencv-%s\n' "${startdir:?}" "$_opencv_version"; }
+
+# The opencv crate probes pkg-config by default. The static build has no
+# .pc files, so point it at the archive and header directories explicitly and
+# link zlib as the only dynamic dependency.
+_gaze_opencv_env() {
+  local opencv_dir
+  opencv_dir=$(_gaze_opencv_dir)
+  export OPENCV_DISABLE_PROBES=pkg_config,cmake,vcpkg_cmake,vcpkg
+  export OPENCV_LINK_LIBS=static=opencv_imgproc,static=opencv_core,dylib=z
+  export OPENCV_LINK_PATHS="$opencv_dir/lib"
+  export OPENCV_INCLUDE_PATHS="$opencv_dir/include/opencv4"
+}
+
+_prepare_runtime() {
+  ORT_CACHE_DIR="$srcdir/ort-cache" \
+    bash scripts/prepare-ort.sh "$_ort_version" x86_64
+}
+
+# _cargo_build <plain|generate|use>
+# The workspace is built in two invocations on purpose: gaze-vision's detection
+# feature pulls ONNX Runtime, and feature unification would otherwise link it
+# into the CLI and PAM module too. cargo owns the final link, so the profile and
+# relocation flags go into RUSTFLAGS rather than LDFLAGS.
+_cargo_build() {
+  local stage=$1 rc=0
+  local rustflags="${_rustflags[*]}"
+  if [[ $stage != plain ]] && declare -F profile_rustflags >/dev/null; then
+    rustflags+=" $(profile_rustflags "$stage")"
+  fi
+  # Upstream's release profile strips symbols, which hides the names BOLT needs
+  # and makes the linker reject --emit-relocs. makepkg strips afterwards.
+  _gaze_opencv_env
+  CC=clang CXX=clang++ CARGO_PROFILE_RELEASE_STRIP=false \
+    RUSTFLAGS="$rustflags" cargo build --release --locked -p gazed || return 1
+
+  _gaze_opencv_env
+  CC=clang CXX=clang++ CARGO_PROFILE_RELEASE_STRIP=false \
+    RUSTFLAGS="$rustflags" cargo build --release --locked -p gaze-cli -p pam-gaze ||
+    rc=$?
+  return "$rc"
+}
+
+# _install_tree <destdir>
+# Installs the layout both the package and the training workload run. The
+# generate stage uses PROFILE_ROOT so profile-train.sh can execute this tree.
+_install_tree() {
+  local dest=$1 opencv_dir
+  opencv_dir=$(_gaze_opencv_dir)
+  install -Dm755 target/release/gazed "$dest/usr/bin/gazed"
+  install -Dm755 target/release/gaze "$dest/usr/bin/gaze"
+  install -Dm755 target/release/libpam_gaze.so "$dest/usr/lib/security/pam_gaze.so"
+  ln -sf pam_gaze.so "$dest/usr/lib/security/pam_gaze_grosshack.so"
+  install -Dm644 target/release/libonnxruntime.so \
+    "$dest/usr/lib/gaze/libonnxruntime.so"
+  install -Dm644 target/release/onnxruntime-LICENSE \
+    "$dest/usr/share/licenses/gaze/onnxruntime/LICENSE"
+  install -Dm644 target/release/onnxruntime-NOTICES \
+    "$dest/usr/share/licenses/gaze/onnxruntime/ThirdPartyNotices.txt"
+  install -Dm644 "$opencv_dir/LICENSE" \
+    "$dest/usr/share/licenses/gaze/opencv/LICENSE"
+  install -Dm644 "$opencv_dir/SoftFloat-COPYING.txt" \
+    "$dest/usr/share/licenses/gaze/opencv/SoftFloat-COPYING.txt"
+}
+
+prepare() {
+  cd "$_upstream"
+  local opencv_dir
+  opencv_dir=$(_gaze_opencv_dir)
+  # Upstream pins both the OpenCV tarball and its SHA-256; the script caches the
+  # result under srcdir so the generate/use passes share one archive.
+  if [[ ! -f $opencv_dir/.built ]]; then
+    bash scripts/build-opencv.sh "$_opencv_version" "$opencv_dir"
+  fi
+}
+
+build() {
+  cd "$_upstream"
+
+  if declare -F profile_pgo_enabled >/dev/null && profile_pgo_enabled; then
+    # makepkg keeps an extracted srcdir between builds, and cargo keys its cache
+    # on the RUSTFLAGS string rather than the contents of merged.profdata. A
+    # profiled build therefore always starts from a clean target.
+    rm -rf target
+
+    profile_pgo_prepare
+    _prepare_runtime
+    if _cargo_build generate && _install_tree "$PROFILE_ROOT" &&
+      profile_train pgo && profile_pgo_finish; then
+      if ! _cargo_build use; then
+        profile_warn 'PGO rebuild failed; falling back to a plain build'
+        profile_disable_pgo
+        _cargo_build plain
+      fi
+    else
+      profile_warn 'PGO training produced no usable profile; falling back to a plain build'
+      profile_disable_pgo
+      _cargo_build plain
+    fi
+  else
+    _prepare_runtime
+    _cargo_build plain
+  fi
+
+  # The PAM module is dlopened into every authenticating process, so a new
+  # shared-library dependency is a packaging bug, not just a size increase.
+  scripts/check-pam-link.sh target/release/libpam_gaze.so
+}
 
 package() {
-  bsdtar -xpf "$_pkg" -C "$pkgdir"
-  # .PKGINFO, .MTREE and .INSTALL are pacman metadata for the inner package and
-  # must not become part of ours. The hooks are re-declared through install=,
-  # which is the only way makepkg runs them for a wrapper package.
-  find "$pkgdir" -maxdepth 1 -type f -name '.*' -delete
+  cd "$_upstream"
+
+  _install_tree "$pkgdir"
+  install -Dm644 packaging/config/config.toml "$pkgdir/etc/gaze/config.toml"
+  install -Dm644 packaging/config/com.gundulabs.Gaze.conf \
+    "$pkgdir/etc/dbus-1/system.d/com.gundulabs.Gaze.conf"
+  install -Dm644 packaging/config/com.gundulabs.gaze.policy \
+    "$pkgdir/usr/share/polkit-1/actions/com.gundulabs.gaze.policy"
+  install -Dm644 packaging/config/gazed.service \
+    "$pkgdir/usr/lib/systemd/system/gazed.service"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/gaze/LICENSE"
+
+  # BOLT runs on the still-unstripped installed binaries, then makepkg strips
+  # them. The daemon has no --version flag, so profile.conf supplies a start
+  # check that boots it on a private bus and runs one inference benchmark.
+  if declare -F profile_bolt_enabled >/dev/null && profile_bolt_enabled; then
+    profile_bolt_apply "$pkgdir" usr/bin/gazed usr/bin/gaze
+  fi
 }

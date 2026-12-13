@@ -220,6 +220,9 @@ PROFILE_GUI_SECONDS=90
 PROFILE_CMD_SECONDS=120
 PROFILE_DEPS=(hunspell-en_us)   # extra packages, training only
 PROFILE_BOLT_PROBES=('"$1" ls /usr/lib >/dev/null')   # must still work after BOLT
+# Daemons without a --version flag can replace the default start check; the
+# snippet gets the binary as $1 and the package root as $2.
+PROFILE_BOLT_START=([usr/bin/mydaemon]='my-start-check "$1" "$2"')
 ```
 
 `scripts/build-package.sh` installs the profiling tools (`clang`, `llvm-bolt`,

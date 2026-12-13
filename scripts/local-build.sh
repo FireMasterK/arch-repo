@@ -32,6 +32,7 @@ docker run --rm \
   -e PACKAGES="${packages[*]}" \
   -e FORCE="${FORCE:-false}" \
   -e SKIP_UPDATE="${SKIP_UPDATE:-false}" \
+  -e PROFILE_ENABLE="${PROFILE_ENABLE:-true}" \
   -e LOCAL_UID="$(id -u)" \
   -e LOCAL_GID="$(id -g)" \
   -v "$root:/repo" \
