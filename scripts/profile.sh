@@ -27,6 +27,12 @@
 #   PROFILE_BOLT_ARGS  extra llvm-bolt options for executables
 #   PROFILE_BOLT_SO_ARGS  extra llvm-bolt options for shared objects
 #   PROFILE_BOLT_PROBES  shell snippets a rewritten binary must still pass
+#   PROFILE_BOLT_START  associative array: package-relative path -> shell snippet
+#                      run as `bash -c "$snippet" _ "$binary" "$pkgdir"` in place
+#                      of the default `--version` check. A daemon that has no
+#                      `--version` flag uses this to start, exercise a real code
+#                      path and exit cleanly. A non-zero status rolls the rewrite
+#                      back.
 #
 # The build driver sets PROFILE_ENABLE. Without it this file stays inert, so a
 # plain `makepkg` or `makepkg --printsrcinfo` behaves exactly as before.
@@ -79,6 +85,9 @@ profile_defaults() {
   fi
   if ! declare -p PROFILE_BOLT_PROBES >/dev/null 2>&1; then
     PROFILE_BOLT_PROBES=()
+  fi
+  if ! declare -p PROFILE_BOLT_START >/dev/null 2>&1; then
+    declare -gA PROFILE_BOLT_START=()
   fi
 }
 
@@ -949,9 +958,18 @@ profile_bolt_apply() {
       # load check and by the relocation audit above.
       local verified=true
       if [[ ${PROFILE_BOLT_VERIFY:-true} == true ]]; then
-        if ! _profile_binary_runs "$bin"; then
+        if [[ -n ${PROFILE_BOLT_START[$rel]:-} ]]; then
+          if ! ( cd "${TMPDIR:-/tmp}" &&
+            timeout "${PROFILE_BOLT_VERIFY_TIMEOUT:-30}" \
+              bash -c "${PROFILE_BOLT_START[$rel]}" _ "$bin" "$pkgdir" ) \
+            >>"$PROFILE_DIR/logs/bolt-start.log" 2>&1; then
+            verified=false
+          fi
+        elif ! _profile_binary_runs "$bin"; then
           verified=false
-        elif ! _profile_is_shared "$bin" && ! _profile_binary_probes "$bin"; then
+        fi
+        if [[ $verified == true ]] && ! _profile_is_shared "$bin" &&
+          ! _profile_binary_probes "$bin"; then
           verified=false
         fi
       fi
