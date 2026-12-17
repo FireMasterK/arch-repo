@@ -452,15 +452,18 @@ jobs:
       group: packages-publish
       cancel-in-progress: false
     # Publishing waits for the smoke job so a package rebuilt by the retry is
-    # what gets shipped. A failed smoke test does not block publishing. When a
-    # run only re-checked published builds and nothing was rebuilt, publish
-    # finds no artifacts and exits without touching the repository.
+    # what gets shipped. A failed smoke test does not block publishing, and
+    # neither does the build of one package failing: the jobs that did succeed
+    # still uploaded their artifacts, and those are what publish ships. Only a
+    # cancelled run publishes nothing. When a run only re-checked published
+    # builds and nothing was rebuilt, publish finds no artifacts and exits
+    # without touching the repository.
     needs: [plan, build, smoke]
     if: >-
       always() &&
       (needs.plan.outputs.has_updates == 'true' || needs.plan.outputs.has_tests == 'true'
        || needs.plan.outputs.removed != '') &&
-      (needs.build.result == 'success' || needs.build.result == 'skipped')
+      needs.build.result != 'cancelled'
     runs-on: ubuntu-latest
     container:
       image: archlinux:base-devel
@@ -511,7 +514,9 @@ jobs:
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           # With no upstream update the only artifacts are smoke-test rebuilds,
           # so an empty _artifacts means "nothing to do", not "build broke".
-          EXPECT_ARTIFACTS: ${{ needs.plan.outputs.has_updates }}
+          # The same is true when the build matrix failed as a whole: there is
+          # nothing to publish and the failed build job already reports it.
+          EXPECT_ARTIFACTS: ${{ needs.plan.outputs.has_updates == 'true' && needs.build.result == 'success' }}
           # Package directories the push deleted; publish removes their db
           # entries and published files.
           REMOVED: ${{ needs.plan.outputs.removed }}
