@@ -4,8 +4,8 @@
 # for x86-64-v3 with LTO, PGO and BOLT (see profile.conf).
 
 pkgname=bald
-pkgver=1.0.1
-pkgrel=3
+pkgver=1.1.0
+pkgrel=1
 pkgdesc='Fast incremental linker for ELF, Mach-O, PE/COFF and WebAssembly'
 arch=('x86_64')
 url='https://github.com/kevinheavey/bald'
@@ -48,18 +48,8 @@ _rustflags=(
 
 _upstream="${pkgname}-${pkgver}"
 
-source=("${pkgname}-${pkgver}.tar.gz::https://github.com/kevinheavey/bald/archive/refs/tags/v${pkgver}.tar.gz"
-        'bald-sframe-v3.patch')
-sha256sums=('54522657483a15ef100ad287c67136ca72e3f3b4019e3395ca8477d8f98a0ba4'
-            'fc12249a12880738801fc315038282330768f571d73bcc87de13fbdb12519552')
-
-# gcc 16's startup objects carry an SFrame version 3 table, which 1.0.1 treats
-# as a fatal error, so every driver link on Arch fails before it starts. The
-# patch drops such a table instead of the link (see the patch header).
-prepare() {
-  cd "$_upstream"
-  patch -Np1 -i "${srcdir}/bald-sframe-v3.patch"
-}
+source=("${pkgname}-${pkgver}.tar.gz::https://github.com/kevinheavey/bald/archive/refs/tags/v${pkgver}.tar.gz")
+sha256sums=('7b43ca88ac9192300c8fd2a52521715b54fe8c3b756604c71d341038dfdc76bd')
 
 # The LTO adapter links against the shared LLVM SDK, so the build needs
 # llvm-config and a C++17 compiler even though the linker itself is Rust. Both
