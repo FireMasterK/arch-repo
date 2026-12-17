@@ -2,8 +2,8 @@
 # Based on the AUR liquidlauncher-bin package.
 
 pkgname=liquidlauncher
-pkgver=0.7.1
-pkgrel=4
+pkgver=0.8.0
+pkgrel=1
 pkgdesc='Custom Minecraft launcher for LiquidBounce'
 arch=('x86_64')
 url='https://liquidbounce.net'
@@ -33,8 +33,8 @@ source=(
   "${_deb}::https://github.com/CCBlueX/LiquidLauncher/releases/download/v${pkgver}/${_deb}"
   "LICENSE-${pkgver}::https://raw.githubusercontent.com/CCBlueX/LiquidLauncher/v${pkgver}/LICENSE"
 )
-sha256sums=('2f95e3732d5dcf3794905cca98d668ad96233fa73725623ff19830425ac0df8f'
-            '2144461d0a6623dd762732e25c9c8349b0d20c573d5f7e84e30baf4a1a0b9583')
+sha256sums=('1b1c3771d87e402517a66f0b7dd63b4c20b9d000a31ffbf5c7e76290297b99a2'
+            '115191989947dcc58b05127739cb84471cb7c0e6e872d3b8263d0c575fce0fa9')
 noextract=("$_deb") # package() streams data.tar.gz out of the deb itself.
 
 package() {

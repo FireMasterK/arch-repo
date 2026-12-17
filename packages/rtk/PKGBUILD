@@ -9,8 +9,8 @@
 # proxy/ is deliberately not a member and is not built here.
 
 pkgname=rtk
-pkgver=1.3.0
-pkgrel=6
+pkgver=1.4.0
+pkgrel=1
 pkgdesc='CLI proxy that reduces LLM token consumption by 60-90% on common dev commands'
 arch=('x86_64')
 url='https://github.com/rtk-ai/rtk'
@@ -47,7 +47,7 @@ _rustflags=(
 _upstream="${pkgname}-${pkgver}"
 
 source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz")
-sha256sums=('7274c2ba24075b7271c35e959027af6cb9ed36aecaf1ef6adba7ffdae5fe2f91')
+sha256sums=('e0cebcabff4696de03e3cb2426d6d44ba23c045358cbdb0a4ef42005638c4966')
 
 # The CLI links the BUSL-1.1 engine, so the default feature set is kept; the
 # Apache-2.0 edition (`--no-default-features`) is a separate package upstream.

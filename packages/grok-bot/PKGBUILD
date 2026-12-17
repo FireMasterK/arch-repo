@@ -2,8 +2,8 @@
 # Based on the AUR grok-bot-bin package.
 
 pkgname=grok-bot
-pkgver=1.11.1
-pkgrel=2
+pkgver=1.12.1
+pkgrel=1
 pkgdesc='Grok Bot desktop agent'
 arch=('x86_64')
 url='https://cursor.com'
@@ -33,7 +33,7 @@ replaces=('grok-bot-bin')
 options=('!strip' '!debug')
 
 # Updated by update.sh from the x.ai/bot download links.
-_commit=67ecf8bbbfe86f0920c3e9f52850c082312efed2
+_commit=b7c6a05d82b157970fbf2382ac471b2de739bf00
 _deb="grok-bot_${pkgver}_amd64.deb"
 
 source=(
@@ -42,7 +42,7 @@ source=(
   linux-tray.cjs
   extract-asar.py
 )
-sha256sums=('006c9de2975afadd68fefec6a7a108a9304c50566786d327526f60639c8aaf83'
+sha256sums=('412f95bd0eb21f42869e26eeb2bd25f16fc202a6a767ea5251d096b5ced20709'
             'fa4729d45521b9528d58cb5112f4cb3c4e58396af6d4d57b123a295696c96aba'
             '9ea1f1939677ec7364bc024ec4b87f8873ef41e6b1b5cec407d0a022ca3678f6'
             '86e6a9d2ce60f974c002a0187fdca7f111744ff4a1187dc70ba415fe6c715942')

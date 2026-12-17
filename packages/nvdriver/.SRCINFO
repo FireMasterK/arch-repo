@@ -1,6 +1,6 @@
 pkgbase = nvdriver
 	pkgdesc = Clean-room Rust NVIDIA kernel driver, precompiled for the linux kernel
-	pkgver = 0.2.0.r1522.ga7f991b777
+	pkgver = 0.4.0.r10.g297b1eeaac
 	pkgrel = 1
 	url = https://github.com/nvdriver/nvdriver
 	arch = x86_64
@@ -15,7 +15,7 @@ pkgbase = nvdriver
 	makedepends = pahole
 	makedepends = zstd
 	makedepends = kmod
-	depends = linux=7.3.8.arch1-1
+	depends = linux=7.3.9.arch1-1
 	optdepends = nvidia-580xx-utils: userspace libraries (libcuda, NVML, nvidia-smi)
 	conflicts = nvdriver-git
 	conflicts = nvdriver-cachyos
@@ -29,9 +29,9 @@ pkgbase = nvdriver
 	conflicts = nvidia-580xx-dkms
 	options = !strip
 	options = !debug
-	source = nvdriver-a7f991b7770ecb00b053ed861b14c73ba8bb02e9.tar.gz::https://github.com/nvdriver/nvdriver/archive/a7f991b7770ecb00b053ed861b14c73ba8bb02e9.tar.gz
-	source = linux-headers-7.3.8.arch1-1-x86_64.pkg.tar.zst::https://geo.mirror.pkgbuild.com/core/os/x86_64/linux-headers-7.3.8.arch1-1-x86_64.pkg.tar.zst
-	sha256sums = 5c583e79c2dfb15d45a4e249b31b559308d27f022e2dde7e238cc2c2bda51a1d
-	sha256sums = ce4b2badf4a0a22e5b807170e55bf7d1e8a16c2992ad1854e83afcb627d1156d
+	source = nvdriver-297b1eeaac9d2ad39a59b4c6315a3a4c2221cfd9.tar.gz::https://github.com/nvdriver/nvdriver/archive/297b1eeaac9d2ad39a59b4c6315a3a4c2221cfd9.tar.gz
+	source = linux-headers-7.3.9.arch1-1-x86_64.pkg.tar.zst::https://geo.mirror.pkgbuild.com/core/os/x86_64/linux-headers-7.3.9.arch1-1-x86_64.pkg.tar.zst
+	sha256sums = 1bdd27bd8563b528375411821672f475f5ba677bb80fe60625a6b1aa6aa0af67
+	sha256sums = 4b775148026c6d463104119876a2c12a02eac440e93f03f91fb84ec35f459e83
 
 pkgname = nvdriver

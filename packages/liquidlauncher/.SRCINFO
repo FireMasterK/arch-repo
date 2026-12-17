@@ -1,7 +1,7 @@
 pkgbase = liquidlauncher
 	pkgdesc = Custom Minecraft launcher for LiquidBounce
-	pkgver = 0.7.1
-	pkgrel = 4
+	pkgver = 0.8.0
+	pkgrel = 1
 	url = https://liquidbounce.net
 	arch = x86_64
 	license = GPL-3.0-only
@@ -17,12 +17,12 @@ pkgbase = liquidlauncher
 	depends = webkit2gtk-4.1
 	optdepends = xdg-utils: open links in the desktop browser
 	conflicts = liquidlauncher-bin
-	noextract = LiquidLauncher_0.7.1_amd64.deb
+	noextract = LiquidLauncher_0.8.0_amd64.deb
 	options = !strip
 	options = !debug
-	source = LiquidLauncher_0.7.1_amd64.deb::https://github.com/CCBlueX/LiquidLauncher/releases/download/v0.7.1/LiquidLauncher_0.7.1_amd64.deb
-	source = LICENSE-0.7.1::https://raw.githubusercontent.com/CCBlueX/LiquidLauncher/v0.7.1/LICENSE
-	sha256sums = 2f95e3732d5dcf3794905cca98d668ad96233fa73725623ff19830425ac0df8f
-	sha256sums = 2144461d0a6623dd762732e25c9c8349b0d20c573d5f7e84e30baf4a1a0b9583
+	source = LiquidLauncher_0.8.0_amd64.deb::https://github.com/CCBlueX/LiquidLauncher/releases/download/v0.8.0/LiquidLauncher_0.8.0_amd64.deb
+	source = LICENSE-0.8.0::https://raw.githubusercontent.com/CCBlueX/LiquidLauncher/v0.8.0/LICENSE
+	sha256sums = 1b1c3771d87e402517a66f0b7dd63b4c20b9d000a31ffbf5c7e76290297b99a2
+	sha256sums = 115191989947dcc58b05127739cb84471cb7c0e6e872d3b8263d0c575fce0fa9
 
 pkgname = liquidlauncher
