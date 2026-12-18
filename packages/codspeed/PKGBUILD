@@ -2,7 +2,7 @@
 # Based on the AUR codspeed-bin package.
 
 pkgname=codspeed
-pkgver=5.8.2
+pkgver=5.8.3
 pkgrel=1
 pkgdesc='CodSpeed test runner'
 arch=('x86_64')
@@ -19,7 +19,7 @@ _asset="codspeed-runner-x86_64-unknown-linux-musl"
 source=(
   "${_asset}.tar.gz::https://github.com/CodSpeedHQ/codspeed/releases/download/v${pkgver}/${_asset}.tar.gz"
 )
-sha256sums=('bcec217714c4bafb05efc73c4377020f4ba66f33c26f691ccc57b3ab08ec941c')
+sha256sums=('e0d80dd1e494946ad28fca1e028c54d7104ef2538258bdbb4671ebfcab79b137')
 
 package() {
   install -Dm755 "${_asset}/codspeed" "$pkgdir/usr/bin/codspeed"
