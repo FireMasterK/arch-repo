@@ -1,6 +1,6 @@
 pkgbase = nvdriver-git
 	pkgdesc = Clean-room Rust NVIDIA kernel driver, DKMS-built (development snapshot)
-	pkgver = 0.4.0.r24.g5710734e79
+	pkgver = 0.4.0.r27.g5f5be83ed6
 	pkgrel = 1
 	url = https://github.com/nvdriver/nvdriver
 	arch = x86_64
@@ -24,7 +24,7 @@ pkgbase = nvdriver-git
 	conflicts = nvidia-580xx-dkms
 	options = !strip
 	options = !debug
-	source = nvdriver-5710734e796366808eccaea373d26be0c5c0014f.tar.gz::https://github.com/nvdriver/nvdriver/archive/5710734e796366808eccaea373d26be0c5c0014f.tar.gz
-	sha256sums = cfcf7bae5910744bdc186225b4affa3f0c2021258358590cba6b37680e752461
+	source = nvdriver-5f5be83ed6e2f1e931ecbddcc5245b605b9cc958.tar.gz::https://github.com/nvdriver/nvdriver/archive/5f5be83ed6e2f1e931ecbddcc5245b605b9cc958.tar.gz
+	sha256sums = fd6a3081d4816b381b9eaaf741c08a0319b04b49f51d69565834e0b3caf868b2
 
 pkgname = nvdriver-git
