@@ -1,3 +1,0 @@
-gst-plugins-bad-libs 1.28.9-3 1.28.10-2
-gst-plugins-base-libs 1.28.9-3 1.28.10-2
-gstreamer 1.28.9-3 1.28.10-2
