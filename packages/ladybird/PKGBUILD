@@ -2,7 +2,7 @@
 # Based on the AUR ladybird-bin package.
 
 pkgname=ladybird
-pkgver=2026.51.2
+pkgver=2026.52.0
 pkgrel=1
 pkgdesc='Truly independent web browser (alpha release)'
 arch=('x86_64')
@@ -48,7 +48,7 @@ source=(
   "${_deb}::https://apt.ladybird.org/pool/main/l/ladybird/${_deb}"
   "LICENSE-${pkgver}::https://raw.githubusercontent.com/LadybirdBrowser/ladybird/${pkgver}/LICENSE"
 )
-sha256sums=('f56ad65ffa14df85af7cf2b7b93c078996ef1b7bfe900a5e7a3ff55b5e05461d'
+sha256sums=('1bf1b3d0e82e50c7ea342a2646946e6d1e8527c50dca656f584b0efb10a154a8'
             '275f18944ac7ba41acabbb468387c1c9e8e2f81f7d49e6442dafe37c25ffeea7')
 noextract=("$_deb") # package() streams data.tar.* out of the deb itself.
 
