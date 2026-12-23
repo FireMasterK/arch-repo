@@ -23,6 +23,7 @@ libgstsdp-1.0.so.0	gst-plugins-base-libs
 libgstvideo-1.0.so.0	gst-plugins-base-libs
 libgstwebrtc-1.0.so.0	gst-plugins-bad-libs
 libm.so.6	glibc
+libpulse.so.0	libpulse
 libsecret-1.so.0	libsecret
 libstdc++.so.6	libstdc++
 libz.so.1	zlib
