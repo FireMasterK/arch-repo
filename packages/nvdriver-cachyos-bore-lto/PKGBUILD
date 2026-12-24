@@ -12,7 +12,7 @@
 # from the x86_64_v3 repository where CachyOS publishes these kernels.
 
 pkgname=nvdriver-cachyos-bore-lto
-pkgver=0.4.0.r462.g6291b5223a
+pkgver=0.4.0.r558.g8a1d6efc40
 pkgrel=1
 pkgdesc='Clean-room Rust NVIDIA kernel driver, precompiled for linux-cachyos-bore-lto'
 arch=('x86_64')
@@ -20,11 +20,11 @@ url='https://github.com/nvdriver/nvdriver'
 license=('MIT' 'GPL-2.0-only')
 
 # Updated by update.sh: the upstream snapshot, and the kernel this build targets.
-_commit=6291b5223a773b044df73373b65ffdd4fb4af9b0
-_kernelver=7.3.9-1
+_commit=8a1d6efc407c26d73dd15d096558e82397584668
+_kernelver=7.4.0-1
 _headers="https://mirror.cachyos.org/repo/x86_64_v3/cachyos-v3/linux-cachyos-bore-lto-headers-${_kernelver}-x86_64_v3.pkg.tar.zst"
 
-depends=('linux-cachyos-bore-lto=7.3.9-1')
+depends=('linux-cachyos-bore-lto=7.4.0-1')
 makedepends=('rustup' 'clang' 'lld' 'llvm' 'python' 'binutils' 'pahole' 'zstd' 'kmod')
 optdepends=('nvidia-580xx-utils: userspace libraries (libcuda, NVML, nvidia-smi)')
 provides=('nvdriver')
@@ -51,8 +51,8 @@ kernelrel() {
 
 source=("$_upstream.tar.gz::https://github.com/nvdriver/nvdriver/archive/$_commit.tar.gz"
   "linux-cachyos-bore-lto-headers-$_kernelver-x86_64_v3.pkg.tar.zst::$_headers")
-sha256sums=('791554e4ca7736fc5db18882f030073a6060405b8ab4774843541a1e0a8d2f8a'
-            'd7c53db12f43738965e8e4315de2e01a6cd1b9b95702db52a600ebb5793cce35')
+sha256sums=('4281083e1863ae44d417f882d4725ae8ebc2f002d2042076ece50ce18d6bdce7'
+            '9a60e3c4b10195edc1110f11e35b8e6e698e49a96c9925def382b0f324c5a63b')
 
 build() {
   cd "$_upstream"

@@ -14,7 +14,7 @@
 # gates loading.
 
 pkgname=nvdriver
-pkgver=0.4.0.r462.g6291b5223a
+pkgver=0.4.0.r558.g8a1d6efc40
 pkgrel=1
 pkgdesc='Clean-room Rust NVIDIA kernel driver, precompiled for the linux kernel'
 arch=('x86_64')
@@ -22,14 +22,14 @@ url='https://github.com/nvdriver/nvdriver'
 license=('MIT' 'GPL-2.0-only')
 
 # Updated by update.sh: the upstream snapshot, and the kernel this build targets.
-_commit=6291b5223a773b044df73373b65ffdd4fb4af9b0
-_kernelver=7.3.9.arch1-1
+_commit=8a1d6efc407c26d73dd15d096558e82397584668
+_kernelver=7.3.10.arch1-1
 _headers="https://geo.mirror.pkgbuild.com/core/os/x86_64/linux-headers-${_kernelver}-x86_64.pkg.tar.zst"
 
 # `depends` holds the exact kernel release: the modules are useless against any
 # other one, and pinning makes pacman defer the kernel upgrade instead of
 # loading a driver built for a kernel that is no longer there.
-depends=('linux=7.3.9.arch1-1')
+depends=('linux=7.3.10.arch1-1')
 makedepends=('rustup' 'clang' 'lld' 'llvm' 'python' 'binutils' 'pahole' 'zstd' 'kmod')
 optdepends=('nvidia-580xx-utils: userspace libraries (libcuda, NVML, nvidia-smi)')
 # One driver at a time: the variants install the same /dev nodes and config,
@@ -57,8 +57,8 @@ kernelrel() {
 
 source=("$_upstream.tar.gz::https://github.com/nvdriver/nvdriver/archive/$_commit.tar.gz"
   "linux-headers-$_kernelver-x86_64.pkg.tar.zst::$_headers")
-sha256sums=('791554e4ca7736fc5db18882f030073a6060405b8ab4774843541a1e0a8d2f8a'
-            '4b775148026c6d463104119876a2c12a02eac440e93f03f91fb84ec35f459e83')
+sha256sums=('4281083e1863ae44d417f882d4725ae8ebc2f002d2042076ece50ce18d6bdce7'
+            '1aa1558626976750ccdaf4a69e42c07578334579793f0b8b425329995c535cac')
 
 build() {
   cd "$_upstream"
