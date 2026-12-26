@@ -1,6 +1,6 @@
 pkgbase = nvdriver-cachyos-bore-lto
 	pkgdesc = Clean-room Rust NVIDIA kernel driver, precompiled for linux-cachyos-bore-lto
-	pkgver = 0.4.0.r1101.gfbfbaa4a61
+	pkgver = 0.4.0.r1133.g5a1358d423
 	pkgrel = 1
 	url = https://github.com/nvdriver/nvdriver
 	arch = x86_64
@@ -30,9 +30,9 @@ pkgbase = nvdriver-cachyos-bore-lto
 	conflicts = nvidia-580xx-dkms
 	options = !strip
 	options = !debug
-	source = nvdriver-fbfbaa4a617445f21afa57008446cb237397bc62.tar.gz::https://github.com/nvdriver/nvdriver/archive/fbfbaa4a617445f21afa57008446cb237397bc62.tar.gz
+	source = nvdriver-5a1358d4235ac3106ef0c85728d72c03e1a143aa.tar.gz::https://github.com/nvdriver/nvdriver/archive/5a1358d4235ac3106ef0c85728d72c03e1a143aa.tar.gz
 	source = linux-cachyos-bore-lto-headers-7.4.0-1-x86_64_v3.pkg.tar.zst::https://mirror.cachyos.org/repo/x86_64_v3/cachyos-v3/linux-cachyos-bore-lto-headers-7.4.0-1-x86_64_v3.pkg.tar.zst
-	sha256sums = e79c45b4b65c8915d1613e7f0623a85cfb817497e19e2facdd80a1370c63bfee
+	sha256sums = 338227ad13f71ef7d8fbb71816558bb84156d23c2be9d14b572ee51c319b9aa8
 	sha256sums = 9a60e3c4b10195edc1110f11e35b8e6e698e49a96c9925def382b0f324c5a63b
 
 pkgname = nvdriver-cachyos-bore-lto
