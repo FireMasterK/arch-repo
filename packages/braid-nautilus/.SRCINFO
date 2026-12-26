@@ -1,0 +1,15 @@
+pkgbase = braid-nautilus
+	pkgdesc = Nautilus "Send to Device" extension for Braid
+	pkgver = 0.1.0.r4.gedbbad4c5e
+	pkgrel = 1
+	url = https://github.com/FireMasterK/braid
+	arch = any
+	license = GPL-3.0-or-later
+	depends = braid
+	depends = nautilus-python
+	options = !strip
+	options = !debug
+	source = braid-edbbad4c5e34b8b87936fcfe216996960c508293.tar.gz::https://github.com/FireMasterK/braid/archive/edbbad4c5e34b8b87936fcfe216996960c508293.tar.gz
+	sha256sums = 9b91289b0dc81d050887628caa7617d2fa2d4834d00a4fdfe48a57d99faa9e89
+
+pkgname = braid-nautilus

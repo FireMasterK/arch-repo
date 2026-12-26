@@ -1,0 +1,97 @@
+# Maintainer: Kavin <20838718+FireMasterK@users.noreply.github.com>
+# Source build of Braid, a KDE Connect implementation for GNOME: the session
+# daemon (braidd), the CLI (braid) and the GTK4/libadwaita application
+# (braid-app). Upstream has no tagged releases yet, so the source pins a commit
+# on main (see update.sh).
+
+pkgname=braid
+pkgver=0.1.0.r4.gedbbad4c5e
+pkgrel=1
+pkgdesc='Integrate your phone with your GNOME desktop using the KDE Connect protocol'
+arch=('x86_64')
+url='https://github.com/FireMasterK/braid'
+license=('GPL-3.0-or-later')
+depends=(
+  gcc-libs
+  glib2
+  glibc
+  gtk4
+  libadwaita
+)
+# The build container installs makedepends only, so the GTK/libadwaita headers
+# the Rust build scripts look up with pkg-config are repeated here.
+makedepends=(
+  cargo
+  clang
+  cmake
+  glib2
+  gtk4
+  libadwaita
+  mold
+  perl
+  pkgconf
+  rust
+)
+optdepends=(
+  'braid-gnome-extension: GNOME Shell integration (notifications, clipboard, quick settings)'
+  'braid-nautilus: "Send to Device" action in Nautilus'
+  'libpulse: system volume and ringtone control through pactl'
+  'sshfs: mount the phone filesystem from the desktop'
+  'xdg-utils: open received files and links'
+  'ydotool: remote keyboard and pointer input on Wayland'
+)
+options=('!debug' '!lto')
+
+# Updated by update.sh; the tarball is pinned by commit, not by branch.
+_commit=edbbad4c5e34b8b87936fcfe216996960c508293
+_upstream="braid-$_commit"
+
+source=("$_upstream.tar.gz::https://github.com/FireMasterK/braid/archive/$_commit.tar.gz")
+sha256sums=('9b91289b0dc81d050887628caa7617d2fa2d4834d00a4fdfe48a57d99faa9e89')
+
+# CachyOS' compiler flags, pinned to x86-64-v3 so the package is not tied to
+# the build machine's microarchitecture, and linked with mold. Cargo owns the
+# final link, so these are rustc flags rather than CFLAGS; the C code that the
+# aws-lc and turso build scripts compile keeps makepkg's flags.
+_rustflags=(
+  -C target-cpu=x86-64-v3
+  -C link-arg=-fuse-ld=mold
+  -C link-arg=-Wl,--as-needed
+)
+
+build() {
+  cd "$_upstream"
+  RUSTFLAGS="${_rustflags[*]}" cargo build --release --locked --workspace
+}
+
+package() {
+  cd "$_upstream"
+
+  install -Dm755 target/release/braidd "$pkgdir/usr/lib/braid/braidd"
+  install -Dm755 target/release/braid "$pkgdir/usr/bin/braid"
+  install -Dm755 target/release/braid-app "$pkgdir/usr/bin/braid-app"
+
+  # Expand @LIBEXECDIR@ and @BINDIR@ in the D-Bus, systemd and desktop files.
+  sh data/expand-templates.sh /usr/lib/braid /usr/bin >/dev/null
+
+  install -Dm644 data/dev.braid.Daemon.service \
+    "$pkgdir/usr/share/dbus-1/services/dev.braid.Daemon.service"
+  install -Dm644 data/dev.braid.BraidApp.service \
+    "$pkgdir/usr/share/dbus-1/services/dev.braid.BraidApp.service"
+  install -Dm644 data/braidd.service \
+    "$pkgdir/usr/lib/systemd/user/braidd.service"
+  install -Dm644 data/dev.braid.BraidApp.desktop \
+    "$pkgdir/usr/share/applications/dev.braid.BraidApp.desktop"
+  install -Dm644 data/dev.braid.BraidApp.metainfo.xml \
+    "$pkgdir/usr/share/metainfo/dev.braid.BraidApp.metainfo.xml"
+  install -Dm644 data/braid-firewalld.xml \
+    "$pkgdir/usr/share/firewalld/services/braid.xml"
+  install -Dm644 data/dev.braid.Daemon.xml \
+    "$pkgdir/usr/share/dbus-1/interfaces/dev.braid.Daemon.xml"
+  install -Dm644 data/icons/hicolor/scalable/apps/dev.braid.BraidApp.svg \
+    "$pkgdir/usr/share/icons/hicolor/scalable/apps/dev.braid.BraidApp.svg"
+  install -Dm644 data/icons/hicolor/symbolic/apps/braid-symbolic.svg \
+    "$pkgdir/usr/share/icons/hicolor/symbolic/apps/braid-symbolic.svg"
+
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

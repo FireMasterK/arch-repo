@@ -1,0 +1,44 @@
+# Maintainer: Kavin <20838718+FireMasterK@users.noreply.github.com>
+# GNOME Shell integration for braid: notifications with inline replies,
+# clipboard, quick settings device list, calls and remote trackpad. Upstream
+# has no tagged releases yet, so the source pins a commit on main (see
+# update.sh).
+
+pkgname=braid-gnome-extension
+pkgver=0.1.0.r4.gedbbad4c5e
+pkgrel=1
+pkgdesc='GNOME Shell integration for Braid (KDE Connect for GNOME)'
+arch=('any')
+url='https://github.com/FireMasterK/braid'
+license=('GPL-3.0-or-later')
+depends=('braid' 'gnome-shell')
+makedepends=('bun' 'glib2')
+options=('!strip' '!debug')
+
+# Updated by update.sh; the tarball is pinned by commit, not by branch.
+_commit=edbbad4c5e34b8b87936fcfe216996960c508293
+_upstream="braid-$_commit"
+
+source=("$_upstream.tar.gz::https://github.com/FireMasterK/braid/archive/$_commit.tar.gz")
+sha256sums=('9b91289b0dc81d050887628caa7617d2fa2d4834d00a4fdfe48a57d99faa9e89')
+
+build() {
+  cd "$_upstream/extension"
+  bun install --frozen-lockfile
+  bun run build
+}
+
+package() {
+  cd "$_upstream"
+
+  local ext="$pkgdir/usr/share/gnome-shell/extensions/braid@braid.dev"
+  install -d "$ext"
+  install -m644 extension/build/braid@braid.dev/{extension.js,prefs.js,metadata.json,stylesheet.css} \
+    "$ext/"
+
+  # System-wide schema; GLib compiles it into gschemas.compiled on install.
+  install -Dm644 extension/static/schemas/org.gnome.shell.extensions.braid.gschema.xml \
+    "$pkgdir/usr/share/glib-2.0/schemas/org.gnome.shell.extensions.braid.gschema.xml"
+
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

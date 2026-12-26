@@ -1,0 +1,35 @@
+# Maintainer: Kavin <20838718+FireMasterK@users.noreply.github.com>
+# Nautilus Python extension that adds a "Send to Device" menu for paired braid
+# phones. Upstream has no tagged releases yet, so the source pins a commit on
+# main (see update.sh).
+
+pkgname=braid-nautilus
+pkgver=0.1.0.r4.gedbbad4c5e
+pkgrel=1
+pkgdesc='Nautilus "Send to Device" extension for Braid'
+arch=('any')
+url='https://github.com/FireMasterK/braid'
+license=('GPL-3.0-or-later')
+depends=('braid' 'nautilus-python')
+options=('!strip' '!debug')
+
+# Updated by update.sh; the tarball is pinned by commit, not by branch.
+_commit=edbbad4c5e34b8b87936fcfe216996960c508293
+_upstream="braid-$_commit"
+
+source=("$_upstream.tar.gz::https://github.com/FireMasterK/braid/archive/$_commit.tar.gz")
+sha256sums=('9b91289b0dc81d050887628caa7617d2fa2d4834d00a4fdfe48a57d99faa9e89')
+
+# Nothing is compiled, but the empty build() marks this as a source package so
+# pushes that edit the package rebuild and test it.
+build() {
+  :
+}
+
+package() {
+  cd "$_upstream"
+
+  install -Dm755 nautilus/braid-nautilus.py \
+    "$pkgdir/usr/share/nautilus-python/extensions/braid-nautilus.py"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
