@@ -1,6 +1,6 @@
 pkgbase = nvdriver-cachyos
 	pkgdesc = Clean-room Rust NVIDIA kernel driver, precompiled for linux-cachyos
-	pkgver = 0.4.0.r1066.ga9d1ce609c
+	pkgver = 0.4.0.r1101.gfbfbaa4a61
 	pkgrel = 1
 	url = https://github.com/nvdriver/nvdriver
 	arch = x86_64
@@ -30,9 +30,9 @@ pkgbase = nvdriver-cachyos
 	conflicts = nvidia-580xx-dkms
 	options = !strip
 	options = !debug
-	source = nvdriver-a9d1ce609cdcf0ae601f46873f4b7704ac9b51af.tar.gz::https://github.com/nvdriver/nvdriver/archive/a9d1ce609cdcf0ae601f46873f4b7704ac9b51af.tar.gz
+	source = nvdriver-fbfbaa4a617445f21afa57008446cb237397bc62.tar.gz::https://github.com/nvdriver/nvdriver/archive/fbfbaa4a617445f21afa57008446cb237397bc62.tar.gz
 	source = linux-cachyos-headers-7.4.0-3-x86_64_v3.pkg.tar.zst::https://mirror.cachyos.org/repo/x86_64_v3/cachyos-v3/linux-cachyos-headers-7.4.0-3-x86_64_v3.pkg.tar.zst
-	sha256sums = 42d0d7bdbad0db2c1c4f63c7e038c006c6a659b4c729ccf720b575a274b7d4af
+	sha256sums = e79c45b4b65c8915d1613e7f0623a85cfb817497e19e2facdd80a1370c63bfee
 	sha256sums = 16db80e07c729d617269a210ec81b5dc7523c14bfb07980adf99f2a8170a3ad8
 
 pkgname = nvdriver-cachyos
