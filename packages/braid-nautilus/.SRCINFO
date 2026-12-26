@@ -1,7 +1,7 @@
 pkgbase = braid-nautilus
 	pkgdesc = Nautilus "Send to Device" extension for Braid
 	pkgver = 0.1.0.r4.gedbbad4c5e
-	pkgrel = 1
+	pkgrel = 2
 	url = https://github.com/FireMasterK/braid
 	arch = any
 	license = GPL-3.0-or-later

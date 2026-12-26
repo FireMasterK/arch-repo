@@ -6,7 +6,7 @@
 
 pkgname=braid-gnome-extension
 pkgver=0.1.0.r4.gedbbad4c5e
-pkgrel=1
+pkgrel=2
 pkgdesc='GNOME Shell integration for Braid (KDE Connect for GNOME)'
 arch=('any')
 url='https://github.com/FireMasterK/braid'

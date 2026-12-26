@@ -6,7 +6,7 @@
 
 pkgname=braid
 pkgver=0.1.0.r4.gedbbad4c5e
-pkgrel=1
+pkgrel=2
 pkgdesc='Integrate your phone with your GNOME desktop using the KDE Connect protocol'
 arch=('x86_64')
 url='https://github.com/FireMasterK/braid'

@@ -5,7 +5,7 @@
 
 pkgname=braid-nautilus
 pkgver=0.1.0.r4.gedbbad4c5e
-pkgrel=1
+pkgrel=2
 pkgdesc='Nautilus "Send to Device" extension for Braid'
 arch=('any')
 url='https://github.com/FireMasterK/braid'
