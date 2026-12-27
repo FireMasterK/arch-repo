@@ -1,6 +1,6 @@
 pkgbase = kache
 	pkgdesc = Zero-copy, content-addressed build cache for Rust, C/C++ and CUDA
-	pkgver = 2.6.0
+	pkgver = 2.6.1
 	pkgrel = 1
 	url = https://github.com/kunobi-ninja/kache
 	arch = x86_64
@@ -15,7 +15,7 @@ pkgbase = kache
 	depends = glibc
 	options = !debug
 	options = !lto
-	source = kache-2.6.0.tar.gz::https://github.com/kunobi-ninja/kache/archive/refs/tags/v2.6.0.tar.gz
-	sha256sums = 8a4c1ccda8a473a33cb45850a9343fb36836ba1002045ae3f4abe7450f4be940
+	source = kache-2.6.1.tar.gz::https://github.com/kunobi-ninja/kache/archive/refs/tags/v2.6.1.tar.gz
+	sha256sums = 3db44a173ee916d6e69283cfc311ec9c696cfc607170b776746a71d96e62f8d2
 
 pkgname = kache

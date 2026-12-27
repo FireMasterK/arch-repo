@@ -14,7 +14,7 @@
 # gates loading.
 
 pkgname=nvdriver
-pkgver=0.4.0.r1411.g47e7aeece4
+pkgver=0.4.0.r1552.ge7de66dd23
 pkgrel=1
 pkgdesc='Clean-room Rust NVIDIA kernel driver, precompiled for the linux kernel'
 arch=('x86_64')
@@ -22,7 +22,7 @@ url='https://github.com/nvdriver/nvdriver'
 license=('MIT' 'GPL-2.0-only')
 
 # Updated by update.sh: the upstream snapshot, and the kernel this build targets.
-_commit=47e7aeece45d5e4fb2a37d28a720048daf75ac24
+_commit=e7de66dd230e84ea0eab14d39903f2fb64b42cce
 _kernelver=7.3.11.arch1-2
 _headers="https://geo.mirror.pkgbuild.com/core/os/x86_64/linux-headers-${_kernelver}-x86_64.pkg.tar.zst"
 
@@ -57,7 +57,7 @@ kernelrel() {
 
 source=("$_upstream.tar.gz::https://github.com/nvdriver/nvdriver/archive/$_commit.tar.gz"
   "linux-headers-$_kernelver-x86_64.pkg.tar.zst::$_headers")
-sha256sums=('ed76f126920693af6819c2c2257aa297e43dd5cae1de0d679054ccd274dcb15e'
+sha256sums=('654dfb893492bc04183627e5d53b9e5a92530b8ca7844929479e1a3689481e4a'
             '2cdd6fd236e8a7a7083e226ef45231132e24120c369b6c418c13a4ec989f92f1')
 
 build() {
