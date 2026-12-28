@@ -2,8 +2,8 @@
 # Based on the AUR ente-desktop-bin package.
 
 pkgname=ente-desktop
-pkgver=2.0.0
-pkgrel=4
+pkgver=2.0.1
+pkgrel=1
 pkgdesc='Desktop app for ente Photos'
 arch=('x86_64')
 url='https://ente.com/'
@@ -67,7 +67,7 @@ source=(
   "${_pacman}::https://github.com/ente-io/photos-desktop/releases/download/v${pkgver}/${_pacman}"
   "LICENSE-${pkgver}::https://raw.githubusercontent.com/ente-io/photos-desktop/v${pkgver}/LICENSE"
 )
-sha256sums=('d8153cce606a09752fe210b18351a278e4027cfe4cba10206e5b88a1f8bece78'
+sha256sums=('f273e8f840efc54720f9f985215a00abe15b66eb8015342c79d6d0ab7ac0c52f'
             '0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0')
 noextract=("$_pacman") # package() unpacks the inner pacman package itself.
 

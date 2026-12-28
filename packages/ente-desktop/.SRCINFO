@@ -1,7 +1,7 @@
 pkgbase = ente-desktop
 	pkgdesc = Desktop app for ente Photos
-	pkgver = 2.0.0
-	pkgrel = 4
+	pkgver = 2.0.1
+	pkgrel = 1
 	url = https://ente.com/
 	arch = x86_64
 	license = AGPL-3.0-only
@@ -50,12 +50,12 @@ pkgbase = ente-desktop
 	depends = xdg-utils
 	depends = zlib
 	conflicts = ente-desktop-bin
-	noextract = ente-2.0.0-x64.pacman
+	noextract = ente-2.0.1-x64.pacman
 	options = !strip
 	options = !debug
-	source = ente-2.0.0-x64.pacman::https://github.com/ente-io/photos-desktop/releases/download/v2.0.0/ente-2.0.0-x64.pacman
-	source = LICENSE-2.0.0::https://raw.githubusercontent.com/ente-io/photos-desktop/v2.0.0/LICENSE
-	sha256sums = d8153cce606a09752fe210b18351a278e4027cfe4cba10206e5b88a1f8bece78
+	source = ente-2.0.1-x64.pacman::https://github.com/ente-io/photos-desktop/releases/download/v2.0.1/ente-2.0.1-x64.pacman
+	source = LICENSE-2.0.1::https://raw.githubusercontent.com/ente-io/photos-desktop/v2.0.1/LICENSE
+	sha256sums = f273e8f840efc54720f9f985215a00abe15b66eb8015342c79d6d0ab7ac0c52f
 	sha256sums = 0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0
 
 pkgname = ente-desktop
