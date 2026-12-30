@@ -30,6 +30,12 @@ export XDG_DATA_HOME="$work/data"
 export NO_COLOR=1
 export TERM=dumb
 export KACHE_PAGER=cat
+# The profiled build exports the shared store's settings with caching disabled;
+# this workload exercises the installed client's cache itself, so give it a
+# private store, runtime and daemon instead of the build's.
+unset KACHE_DISABLED KACHE_CACHE_DIR KACHE_RUNTIME_DIR KACHE_MAX_SIZE RUSTC_WRAPPER
+export KACHE_CACHE_DIR="$work/cache/store"
+export KACHE_RUNTIME_DIR="$work/runtime"
 
 # --- client surfaces ------------------------------------------------------
 profile_run_cmd "$bin" --version

@@ -18,11 +18,12 @@
 # it would re-pack the same upstream artifact: a large download and a duplicate
 # package. Its versions otherwise come from its updater alone.
 #
-# The same reasoning applies to every package for the files the pipeline writes
-# itself: a push that only touches `smoke-verified.txt` or `.SRCINFO` under a
-# package directory rebuilds nothing, because neither is a build input. Without
-# that, recording a passing dependency re-check would rebuild a source package
-# from scratch for a file that cannot affect its contents.
+# The same reasoning applies to every package for files that are not build
+# inputs: a push that only touches `smoke-verified.txt`, `.SRCINFO` or
+# `smoke.conf` under a package directory rebuilds nothing, because none of them
+# can affect the package contents. Without that, recording a passing dependency
+# re-check or fixing a smoke test would rebuild a source package from scratch
+# for a file that cannot change what gets published.
 #
 # Outputs (to $GITHUB_OUTPUT when running in Actions):
 #   packages - space separated names of the source packages the push touched
@@ -91,18 +92,19 @@ binary_repack_changed() {
 }
 
 # metadata_only_change <newline separated changed paths>
-# True when every path the push changed inside one package directory is written
-# by the pipeline instead of being a build input. `smoke-verified.txt` records a
-# dependency set that already passed its re-check (see sync_verified), and
-# `.SRCINFO` is regenerated from the PKGBUILD by the build driver, so neither can
-# change what makepkg produces: rebuilding on them would repack identical output.
+# True when every path the push changed inside one package directory is outside
+# the package build inputs. `smoke-verified.txt` records a dependency set that
+# already passed its re-check (see sync_verified), `.SRCINFO` is regenerated
+# from the PKGBUILD by the build driver, and `smoke.conf` drives only the
+# startup check, so none of them can change what makepkg produces: rebuilding on
+# them would repack identical output.
 metadata_only_change() {
   local file rel
   while IFS= read -r file; do
     [[ -n $file ]] || continue
     rel=${file#packages/*/}
     case $rel in
-      smoke-verified.txt | .SRCINFO) ;;
+      smoke-verified.txt | .SRCINFO | smoke.conf) ;;
       *) return 1 ;;
     esac
   done <<<"$1"

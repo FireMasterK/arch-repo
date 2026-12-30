@@ -103,9 +103,9 @@ if [[ $profile_on == true ]]; then
   export PROFILE_LIB=$here/profile.sh
   export PROFILE_LIB_DIR=$here
   # Instrumented and profile-use objects are single-use; keeping them in the
-  # shared ccache would evict useful entries and never produce a hit.
-  export CCACHE_DISABLE=1
-  log "profiling $PACKAGE: mode=$profile_mode gui=$profile_gui (ccache disabled)"
+  # shared kache store would evict useful entries and never produce a hit.
+  export KACHE_DISABLED=1
+  log "profiling $PACKAGE: mode=$profile_mode gui=$profile_gui (kache disabled)"
 fi
 
 install_makedepends

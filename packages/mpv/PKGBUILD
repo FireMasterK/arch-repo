@@ -175,6 +175,17 @@ _dav1dver=1.5.5
 # v7.387.0 tag points at, so the input is pinned like any other tarball.
 _gladcommit=73db193f853e2ee079bf3ca8a64aa2eaf6459043
 
+# Patches Arch applies to its FFmpeg package, synced by update.sh from Arch's
+# ffmpeg .SRCINFO. The content hash in each filename keeps a changed patch from
+# reusing a stale copy in SRCDEST. The block between the markers is generated;
+# edit update.sh, not the entries.
+# BEGIN ARCH FFMPEG PATCHES
+_arch_patches=(
+  'arch-ffmpeg-0001-Add-av_stream_get_first_dts-for-Chromium-f865d677f8ad.patch::https://gitlab.archlinux.org/archlinux/packaging/packages/ffmpeg/-/raw/main/0001-Add-av_stream_get_first_dts-for-Chromium.patch'
+  'arch-ffmpeg-fix_build_with_vulkan_headers_1.4.370-4fd5c5fb3190.patch::https://git.ffmpeg.org/gitweb/ffmpeg.git/patch/8538c65284488a4d6fb16e1a2f1624269b98e7bc'
+)
+# END ARCH FFMPEG PATCHES
+
 source=(
   "mpv-$pkgver.tar.gz::https://github.com/mpv-player/mpv/archive/refs/tags/v$pkgver.tar.gz"
   "ffmpeg-$_ffmpegver.tar.xz::https://ffmpeg.org/releases/ffmpeg-$_ffmpegver.tar.xz"
@@ -182,6 +193,7 @@ source=(
   "libass-$_libassver.tar.gz::https://github.com/libass/libass/archive/refs/tags/$_libassver.tar.gz"
   "dav1d-$_dav1dver.tar.gz::https://github.com/videolan/dav1d/archive/refs/tags/$_dav1dver.tar.gz"
   "glad-$_gladcommit.tar.gz::https://github.com/Dav1dde/glad/archive/$_gladcommit.tar.gz"
+  "${_arch_patches[@]}"
 )
 # Refreshed by scripts/build-package.sh (updpkgsums) before every build.
 sha256sums=('bcfebbfa2b65a6d88dc97ea18117831072373e38b5785a2afb874ed4df5070dd'
@@ -189,7 +201,24 @@ sha256sums=('bcfebbfa2b65a6d88dc97ea18117831072373e38b5785a2afb874ed4df5070dd'
             'f9e62d3774a9c4cfd198ec3abaa88294aaade2e31c04d5ab02bcf4abc98b1df5'
             'fa286fc9ee1ba3b932703a3df7b8474d01dc8abe29ec69b6fa68781dc4bf7acc'
             '76ad07ab121d68407b64a6f50f540c90ca0b066d178bdc9adbea14acf4ce25a9'
-            '33dbeae44d8315ece57e14eba4b1b4a02ac5406d1c4f49cd20048c91522a6b9a')
+            '33dbeae44d8315ece57e14eba4b1b4a02ac5406d1c4f49cd20048c91522a6b9a'
+            'f865d677f8ad39c79dde69186629cb6468c2b289c4156dbb8dec8e68b0131b40'
+            '4fd5c5fb31905ae78d1c0928ec7243e83afe9e4ceeb79979d8cde64e70c67853')
+
+prepare() {
+  local spec patchfile
+  for spec in "${_arch_patches[@]}"; do
+    patchfile=${spec%%::*}
+    # Arch may keep a patch after upstream has picked up the same change; skip
+    # it when the tree already contains it, and fail loudly if it cannot apply.
+    if patch -d "$srcdir/ffmpeg-$_ffmpegver" -p1 --reverse --dry-run \
+      --silent -i "$srcdir/$patchfile" </dev/null >/dev/null 2>&1; then
+      continue
+    fi
+    patch -d "$srcdir/ffmpeg-$_ffmpegver" -p1 --forward --batch \
+      -i "$srcdir/$patchfile"
+  done
+}
 
 # Optional PGO + BOLT build. scripts/build-package.sh exports PROFILE_LIB and
 # PROFILE_ENABLE when it runs a profiled build; a plain makepkg never sources

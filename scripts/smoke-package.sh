@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Smoke test a package, deciding what to test.
 #
-# A package built in this run is tested as-is (and rebuilt once if it fails).
-# Otherwise the build already in the repository is re-checked against the
-# current Arch packages - but only when one of its runtime dependencies has a
-# different version than the one it was compiled against, because re-checking
-# on every run would cost a container start for nothing.
+# A package built in this run is tested as-is: the build job just compiled it
+# against the current Arch packages, so a failing check is reported, not fixed
+# by building it a second time. Otherwise the build already in the repository
+# is re-checked against the current Arch packages - but only when one of its
+# runtime dependencies has a different version than the one it was compiled
+# against, because re-checking on every run would cost a container start for
+# nothing.
 #
 # Usage: scripts/smoke-package.sh <package>
 #
@@ -31,9 +33,13 @@ source "$here/lib.sh"
 pkg=$1
 pkg_dir=${PKG_DIR:-$root/out}
 
-# Built here: test that artifact (smoke-with-retry rebuilds it on failure).
+# Built here: test that artifact as-is. A smoke failure after a fresh build is
+# a failure to report, not a reason to run the whole build again.
 if compgen -G "$pkg_dir/$pkg-[0-9]*.pkg.tar.zst" >/dev/null; then
-  exec bash "$here/smoke-with-retry.sh" "$pkg"
+  if [[ -n ${GITHUB_OUTPUT:-} ]]; then
+    printf 'log_subdir=%s\nrebuilt=false\n' "$pkg" >>"$GITHUB_OUTPUT"
+  fi
+  exec bash "$here/smoke-test.sh" "$pkg"
 fi
 
 # Nothing was built: re-check the published build when its dependencies moved.
@@ -79,9 +85,10 @@ fi
 
 log "$pkg: re-checking the published build $newest"
 
-# The retry runner reports `rebuilt` through GITHUB_OUTPUT. Read it through a
-# private file so this script can tell a plain pass from a pass that needed a
-# rebuild, then forward the outputs unchanged to the workflow.
+# A published build re-check uses the retry runner, which reports `rebuilt`
+# through GITHUB_OUTPUT. Read it through a private file so this script can tell
+# a plain pass from a pass that needed a rebuild, then forward the outputs
+# unchanged to the workflow.
 outputs=$(mktemp "${TMPDIR:-/tmp}/smoke-outputs-$pkg.XXXXXX")
 rc=0
 GITHUB_OUTPUT=$outputs PKG_DIR=$stage bash "$here/smoke-with-retry.sh" "$pkg" || rc=$?

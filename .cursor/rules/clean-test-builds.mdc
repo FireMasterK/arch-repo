@@ -26,12 +26,14 @@ rm -rf _repo _artifacts            # local-publish / container scratch output
 rm -rf .srcdest                    # upstream downloads for the test build
 ```
 
-For `.ccache/`, never delete the directory — it is the shared compiler cache and
-the next build would recompile everything. Trim it back to the configured cap
-instead:
+For `.kache/`, never delete the directory — it is the shared compiler cache and
+the next build would recompile everything. The kache daemon keeps the store
+under its size cap (`KACHE_MAX_SIZE`, 1 GiB) on its own; if the store needs to
+be emptied instead, clear it rather than removing the directory:
 
 ```bash
-CCACHE_DIR=$PWD/.ccache ccache --max-size=1G --cleanup 2>/dev/null || true
+KACHE_CACHE_DIR=$PWD/.kache KACHE_RUNTIME_DIR=/tmp/kache-runtime \
+  kache clean --cache --yes 2>/dev/null || true
 ```
 
 ## What never to delete

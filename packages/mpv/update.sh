@@ -11,6 +11,10 @@
 # GitHub releases stopped at 0.1.0 in 2018 and the real versions only exist as
 # tags, so that one reads the tags API (with $GITHUB_TOKEN when the workflow
 # provides it).
+#
+# The FFmpeg patches Arch carries in its ffmpeg package are synced into the
+# generated _arch_patches block too, so a patch added, changed or dropped by
+# Arch schedules a rebuild without waiting for an FFmpeg release.
 set -euo pipefail
 
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
@@ -25,6 +29,8 @@ auth=()
 if [[ -n ${GITHUB_TOKEN:-} ]]; then
   auth=(-H "Authorization: Bearer $GITHUB_TOKEN")
 fi
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
 
 # latest_tag <github repo> <tag pattern>
 # Follows /releases/latest and returns the captured version without its prefix.
@@ -82,12 +88,60 @@ latest_glad() {
   return 0
 }
 
+# arch_ffmpeg_patches
+# Prints the `_arch_patches=(...)` body for every patch Arch's ffmpeg package
+# applies, in its source order. Local patches in Arch's packaging repository
+# are resolved against the raw branch URL; each source filename gets a short
+# content hash so a changed patch under the same Arch name is a new input (and
+# a new makepkg SRCDEST key) instead of reusing the old download.
+arch_ffmpeg_base='https://gitlab.archlinux.org/archlinux/packaging/packages/ffmpeg/-/raw/main'
+
+arch_ffmpeg_patches() {
+  local srcinfo entry name url ext stem sum alias i=0
+  srcinfo=$(curl "${curl_opts[@]}" -A "$ua" "$arch_ffmpeg_base/.SRCINFO") ||
+    die 'mpv: failed to read Arch ffmpeg .SRCINFO'
+  while IFS= read -r entry; do
+    [[ -n $entry ]] || continue
+    if [[ $entry == *::* ]]; then
+      name=${entry%%::*}
+      url=${entry#*::}
+    else
+      name=${entry##*/}
+      url=$entry
+    fi
+    case $name in
+    *.patch | *.diff) ;;
+    *) continue ;;
+    esac
+    [[ $url == git+* || $url == svn+* ]] && continue
+    [[ $url == *://* ]] || url="$arch_ffmpeg_base/${url#./}"
+    name=${name##*/}
+    name=${name%%[?#]*}
+    ext=${name##*.}
+    stem=${name%.*}
+    stem=${stem//[^A-Za-z0-9._-]/_}
+    stem=${stem:0:80}
+    i=$((i + 1))
+    curl "${curl_opts[@]}" -A "$ua" -o "$work/patch-$i" "$url" ||
+      die "mpv: failed to download Arch FFmpeg patch $url"
+    sum=$(sha256sum "$work/patch-$i" | awk '{print $1}')
+    alias="arch-ffmpeg-${stem}-${sum:0:12}.${ext}"
+    printf "  '%s::%s'\n" "$alias" "$url"
+  done < <(sed -n 's/^[[:space:]]*source = //p' <<<"$srcinfo")
+}
+
 mpvver=$(latest_tag mpv-player/mpv 'v([0-9]+(\.[0-9]+)+)')
 libplacebover=$(latest_tag haasn/libplacebo 'v([0-9]+(\.[0-9]+)+)')
 libassver=$(latest_tag libass/libass '([0-9]+(\.[0-9]+)+)')
 dav1dver=$(latest_dav1d)
 ffmpegver=$(latest_ffmpeg)
 gladcommit=$(latest_glad "$libplacebover")
+arch_patches=$(arch_ffmpeg_patches)
+new_arch_block=$(
+  printf '_arch_patches=(\n'
+  [[ -z $arch_patches ]] || printf '%s\n' "$arch_patches"
+  printf ')\n'
+)
 
 # Every source has to exist before the version is recorded: a typo in one of the
 # resolvers must fail the updater, not a two-hour build.
@@ -107,6 +161,12 @@ curl "${curl_opts[@]}" --head -o /dev/null -A "$ua" \
   "https://ffmpeg.org/releases/ffmpeg-$ffmpegver.tar.xz" ||
   die "mpv: no FFmpeg tarball for $ffmpegver"
 
+grep -qx '# BEGIN ARCH FFMPEG PATCHES' "$pkgbuild" &&
+  grep -qx '# END ARCH FFMPEG PATCHES' "$pkgbuild" ||
+  die 'mpv: PKGBUILD is missing the ARCH FFMPEG PATCHES markers'
+cur_arch_block=$(sed -n '/^# BEGIN ARCH FFMPEG PATCHES$/,/^# END ARCH FFMPEG PATCHES$/p' \
+  "$pkgbuild" | sed '1d;$d')
+
 current=$(pkgvar "$pkgbuild" pkgver)
 cur_ffmpeg=$(pkgvar "$pkgbuild" _ffmpegver)
 cur_placebo=$(pkgvar "$pkgbuild" _libplacebover)
@@ -115,6 +175,24 @@ cur_dav1d=$(pkgvar "$pkgbuild" _dav1dver)
 cur_glad=$(pkgvar "$pkgbuild" _gladcommit)
 
 changed=false
+
+if [[ $cur_arch_block != "$new_arch_block" ]]; then
+  printf '%s\n' "$new_arch_block" >"$work/arch-patches"
+  awk -v block="$work/arch-patches" '
+    /^# BEGIN ARCH FFMPEG PATCHES$/ {
+      print
+      while ((getline line < block) > 0) print line
+      close(block)
+      skip = 1
+      next
+    }
+    /^# END ARCH FFMPEG PATCHES$/ { skip = 0 }
+    !skip { print }
+  ' "$pkgbuild" >"$work/PKGBUILD"
+  cat "$work/PKGBUILD" >"$pkgbuild"
+  log 'mpv: updated Arch FFmpeg patches'
+  changed=true
+fi
 
 if [[ $current != "$mpvver" ]]; then
   set_pkgvar "$pkgbuild" pkgver "$mpvver"

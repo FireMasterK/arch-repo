@@ -33,9 +33,12 @@ schedule (*/30) ─► plan ─────────► build (matrix, archli
    container, starts it under a headless Wayland compositor, and checks that it
    actually opens a window (see [Startup checks](#startup-checks)). Source
    packages that were not rebuilt are re-checked too, but only when one of their
-   runtime dependencies has a new version. A package that fails is rebuilt once
-   against the current Arch packages and retested; if it still fails, a GitHub
-   issue with the logs is opened. Failures do not block publishing.
+   runtime dependencies has a new version. A package built in this run is tested
+   as-is; a failure opens a GitHub issue with the logs and is never followed by
+   another build of the same package. A published build that fails its
+   dependency-drift re-check is rebuilt once against the current Arch packages
+   and retested; if it still fails, an issue is opened. Failures do not block
+   publishing.
 4. `publish` restores the current `arch-repo.db` from S3, removes the entries of
    packages whose directory the push deleted, runs `repo-add`,
    uploads the packages first and the database last (so the db never points at
@@ -56,29 +59,35 @@ what actually changed:
 | Cache key | Contents | Used by |
 | --- | --- | --- |
 | `curl-impersonate-<version>-*` | the extracted curl-impersonate binary (newest release, resolved per run) | `plan` |
-| `srcdest-<package>-<pkgver>` | upstream sources in makepkg's `SRCDEST` | `build`, retry rebuild in `smoke` |
-| `ccache-<package>-*` | ccache compiler results | source builds in `build`, retry rebuild in `smoke` |
+| `srcdest-<package>-<pkgver>` | upstream sources in makepkg's `SRCDEST` | `build`, published re-check rebuild in `smoke` |
+| `kache-<package>-*` | kache compiler results | source builds in `build`, published re-check rebuild in `smoke` |
 
-Only source packages (`build()` in the PKGBUILD) use ccache; the binary repacks
+Only source packages (`build()` in the PKGBUILD) use kache; the binary repacks
 have nothing to compile.
-ccache is enabled through makepkg's own `ccache` `BUILDENV` in
-`scripts/container-build.sh`, so no PKGBUILD needs to change, and it is capped
-at 1 GiB (`CCACHE_MAXSIZE`). Each build job prints `ccache --show-stats`, which
-shows whether a compile was served from the cache.
+`scripts/container-build.sh` installs the Kache client and engine from the
+release matching `packages/kache/PKGBUILD` and puts its compiler-name farm
+(`/usr/lib/kache`) first on `PATH` through `/etc/makepkg.conf.d`, replacing
+makepkg's `ccache` `BUILDENV`; `RUSTC_WRAPPER` routes Cargo/rustc invocations
+through it too, so no PKGBUILD needs to change. Both C/C++ and Rust compiles are
+cached, and the store is capped at 1 GiB (`KACHE_MAX_SIZE`). The build pins
+`SOURCE_DATE_EPOCH=0` (kache's default) because makepkg otherwise stamps each
+run with the current time, which kache includes in C/C++ cache keys. Each build
+job prints `kache stats`, which shows whether a compile was served from the
+cache.
 
 The download cache is keyed by the version the plan job resolved, so a new
 upstream release starts from an empty `SRCDEST` instead of restoring the old
 release and throwing it away; a rebuild of the same version (push, `force`, or
-the smoke retry) reuses it. ccache is restored by key prefix (newest first)
+a published re-check retry) reuses it. kache is restored by key prefix (newest first)
 because its entries are content-addressed and stay valid across versions; it is
 saved once per package version and `gcc` version, so repeated rebuilds do not
 keep adding multi-hundred-megabyte cache entries.
 
 `scripts/prune-srcdest.sh` runs after every build and deletes downloads that the
 version just built does not reference, in case a cache outlives the sources it
-was created for (Grok Build's deb alone is ~225 MiB). ccache evicts its own entries
-above `CCACHE_MAXSIZE`, and `smoke` only restores it (restore-only, never saves)
-for a possible retry rebuild.
+was created for (Grok Build's deb alone is ~225 MiB). kache evicts its own entries
+above `KACHE_MAX_SIZE`, and `smoke` only restores it (restore-only, never saves)
+for a possible published re-check rebuild.
 
 Arch package downloads are deliberately not cached: a fresh `archlinux` image
 typically needs only a few MiB of upgrades and ~30 MiB of makedepends, which is
@@ -398,7 +407,7 @@ sourced by `scripts/smoke-runner.sh` inside the container:
 | `SMOKE_DEVTOOLS_PORT` | optional Chromium remote-debugging port for the renderer check |
 | `SMOKE_TIMEOUT` | seconds to wait for the window (default 90) |
 | `SMOKE_EXPECT_OUTPUT` | CLI only: regex the output must match |
-| `SMOKE_REBUILD_ON_FAILURE` | optional `true`/`false`; overrides the rebuild decision described below |
+| `SMOKE_REBUILD_ON_FAILURE` | optional `true`/`false`; overrides the published re-check rebuild decision described below |
 
 A package without a `smoke.conf` gets a default `--version` check.
 
@@ -454,13 +463,16 @@ commits it). `plan` skips a package whose drift matches that record, so a
 library update costs one check instead of one per run until the package is
 rebuilt; the record is deleted when a new build's baseline replaces it.
 
-### Rebuilding source packages when a check fails
+### Rebuilding published builds when a re-check fails
 
 Packages with a `build()` function are compiled against whatever Arch packages
 exist on the day they are built, so an old binary can stop starting after a
-glibc, gcc or library update even though nothing in this repo changed. When such
-a package fails its check, the workflow rebuilds it once against the current
-Arch packages (`pkgrel` bumped, upstream version untouched) and tests the result:
+glibc, gcc or library update even though nothing in this repo changed. When a
+*re-check of a published* package fails, the workflow rebuilds it once against
+the current Arch packages (`pkgrel` bumped, upstream version untouched) and
+tests the result. A package that was built in the current run is never rebuilt
+after a smoke failure: the build job already compiled it against the current
+Arch packages, so the failure is reported instead of paying for another build.
 
 * rebuild passes — the rebuilt package is uploaded as a `retry-<package>`
   artifact, the publish job prefers it over the original build, and the run
@@ -473,7 +485,7 @@ Arch packages (`pkgrel` bumped, upstream version untouched) and tests the result
 
 Binary repacks have no `build()` and cannot be rebuilt, so they fail
 immediately. `SMOKE_REBUILD_ON_FAILURE` in `smoke.conf` overrides the decision
-either way.
+for a published re-check either way; freshly built artifacts are never rebuilt.
 
 The retest writes to `smoke-logs/<package>/retry/` so the failing attempt's logs
 are preserved. Both modes share one entry point: `scripts/smoke-package.sh`
@@ -527,7 +539,8 @@ downloads the file databases (about 15 s in a warm image):
 
 Logs land in `smoke-logs/<package>/`, which is gitignored. Build products staged
 for the container live in a temporary directory and are cleaned up on exit. A
-source package that fails is rebuilt and retested, with the retest's logs in
+failing check of an artifact in `out/` is reported without rebuilding it; the
+CI-only retry for published dependency-drift re-checks writes its retest logs to
 `smoke-logs/<package>/retry/`.
 
 ## Running locally
@@ -545,7 +558,7 @@ FORCE=true ./scripts/local-build.sh      # bump pkgrel and rebuild
 `local-publish.sh` assembles `_repo/arch-repo.db` and the packages for
 inspection. Nothing is uploaded and no commits are made.
 
-Local builds share CI's compiler cache in `.ccache/` (gitignored, capped at
+Local builds share CI's compiler cache in `.kache/` (gitignored, capped at
 1 GiB); delete it to force a full recompile. Downloaded sources stay in
 `.srcdest/`.
 

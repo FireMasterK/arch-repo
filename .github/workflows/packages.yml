@@ -87,7 +87,7 @@ jobs:
       has_updates: ${{ steps.plan.outputs.has_updates }}
       test_matrix: ${{ steps.tests.outputs.test_matrix }}
       has_tests: ${{ steps.tests.outputs.has_tests }}
-      # Packages with a build() function; only those can use the ccache.
+      # Packages with a build() function; only those can use the kache store.
       source_matrix: ${{ steps.plan.outputs.source_matrix }}
       # package -> pkgver, used to key the source-download cache.
       versions: ${{ steps.plan.outputs.versions }}
@@ -251,8 +251,11 @@ jobs:
         package: ${{ fromJSON(needs.plan.outputs.matrix) }}
     env:
       # Kept inside the workspace so the caches below can persist them between
-      # runs (and the smoke job can reuse them for its retry build).
-      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      # runs (and the smoke job can reuse them for its retry build). The kache
+      # runtime stays on scratch space so sockets and event logs are not cached.
+      KACHE_CACHE_DIR: ${{ github.workspace }}/.kache
+      KACHE_RUNTIME_DIR: /tmp/kache-runtime
+      KACHE_MAX_SIZE: 1G
       SRCDEST: ${{ github.workspace }}/.srcdest
     steps:
       # actions/checkout needs git, which is not in the base-devel image.
@@ -262,31 +265,31 @@ jobs:
           pacman-key --populate archlinux
           pacman -Syu --noconfirm git
 
-      # Saving the ccache once per package version and compiler version (rather
-      # than once per run) keeps old compiler results from filling the 10 GiB
-      # cache budget.
+      # Saving the kache store once per package version and compiler version
+      # (rather than once per run) keeps old compiler results from filling the
+      # 10 GiB cache budget.
       - name: Read the compiler version
         id: compiler
         run: echo "version=$(pacman -Q gcc | cut -d' ' -f2)" >>"$GITHUB_OUTPUT"
 
       - uses: actions/checkout@v7
 
-      # Compiling Valgrind dominates a run; ccache turns an unchanged compile
+      # Compiling Valgrind dominates a run; kache turns an unchanged compile
       # into a cache hit even after the container was rebuilt. Binary repacks
       # (grok-build, grok-bot, codspeed) have no build() and skip this.
-      - name: Restore ccache
+      - name: Restore kache
         if: contains(fromJSON(needs.plan.outputs.source_matrix), matrix.package)
         uses: actions/cache@v6
         with:
-          path: ${{ env.CCACHE_DIR }}
-          key: ccache-${{ matrix.package }}-${{ fromJSON(needs.plan.outputs.versions)[matrix.package] }}-${{ steps.compiler.outputs.version }}
+          path: ${{ env.KACHE_CACHE_DIR }}
+          key: kache-${{ matrix.package }}-${{ fromJSON(needs.plan.outputs.versions)[matrix.package] }}-${{ steps.compiler.outputs.version }}
           restore-keys: |
-            ccache-${{ matrix.package }}-
+            kache-${{ matrix.package }}-
 
       # Grok Build's deb alone is ~225 MiB. updpkgsums and makepkg reuse files in
-      # SRCDEST, so a same-version rebuild (push, force, smoke retry) does not
-      # download them again. Keyed by version: a new upstream release must not
-      # restore the old release's sources just to delete them again.
+      # SRCDEST, so a same-version rebuild (push, force, published re-check
+      # retry) does not download them again. Keyed by version: a new upstream
+      # release must not restore the old release's sources just to delete them again.
       - name: Restore makepkg downloads
         uses: actions/cache@v6
         with:
@@ -314,9 +317,27 @@ jobs:
         if: always()
         run: bash "$GITHUB_WORKSPACE/scripts/prune-srcdest.sh" "${{ matrix.package }}"
 
-      - name: Show ccache statistics
+      - name: Show kache statistics
         if: always() && contains(fromJSON(needs.plan.outputs.source_matrix), matrix.package)
-        run: command -v ccache >/dev/null && ccache --show-stats || true
+        run: |
+          if command -v kache >/dev/null && id builder >/dev/null 2>&1; then
+            runuser -u builder -- env HOME=/home/builder \
+              KACHE_CACHE_DIR="$KACHE_CACHE_DIR" \
+              KACHE_RUNTIME_DIR="$KACHE_RUNTIME_DIR" \
+              KACHE_MAX_SIZE="$KACHE_MAX_SIZE" kache stats || true
+          fi
+
+      # Stop the daemon so its SQLite WAL is checkpointed before the cache
+      # action archives the store at the end of the job.
+      - name: Stop kache daemon
+        if: always() && contains(fromJSON(needs.plan.outputs.source_matrix), matrix.package)
+        run: |
+          if command -v kache >/dev/null && id builder >/dev/null 2>&1; then
+            runuser -u builder -- env HOME=/home/builder \
+              KACHE_CACHE_DIR="$KACHE_CACHE_DIR" \
+              KACHE_RUNTIME_DIR="$KACHE_RUNTIME_DIR" \
+              KACHE_MAX_SIZE="$KACHE_MAX_SIZE" kache daemon stop || true
+          fi
 
       - uses: actions/upload-artifact@v7
         with:
@@ -339,19 +360,21 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # A failed check rebuilds the package (scripts/smoke-with-retry.sh), so
-      # reuse the build job's ccache and downloads when this run built them.
+      # A failed re-check of a published source package rebuilds it
+      # (scripts/smoke-with-retry.sh), so reuse the build job's kache store and
+      # downloads. Packages built in this run are tested as-is and never
+      # rebuilt here, but they share the same restore condition.
       # Restore-only: the smoke job never needs to save these.
-      - name: Restore ccache for a retry rebuild
+      - name: Restore kache for a published re-check rebuild
         if: contains(fromJSON(needs.plan.outputs.source_matrix), matrix.package)
         uses: actions/cache/restore@v6
         with:
-          path: ${{ github.workspace }}/.ccache
-          key: ccache-${{ matrix.package }}-${{ fromJSON(needs.plan.outputs.versions)[matrix.package] }}
+          path: ${{ github.workspace }}/.kache
+          key: kache-${{ matrix.package }}-${{ fromJSON(needs.plan.outputs.versions)[matrix.package] }}
           restore-keys: |
-            ccache-${{ matrix.package }}-
+            kache-${{ matrix.package }}-
 
-      - name: Restore makepkg downloads for a retry rebuild
+      - name: Restore makepkg downloads for a published re-check rebuild
         if: contains(fromJSON(needs.plan.outputs.source_matrix), matrix.package)
         uses: actions/cache/restore@v6
         with:
@@ -400,8 +423,9 @@ jobs:
           echo "::warning title=Package rebuilt::${{ matrix.package }} failed its startup check, \
           was rebuilt against current Arch packages and now passes. The rebuilt package is published."
 
-      # A package rebuilt by the retry (whether or not it then passed) lands
-      # here; the publish job prefers it over the original build of that version.
+      # A published package rebuilt by a re-check retry (whether or not it then
+      # passed) lands here; the publish job prefers it over the original build
+      # of that version.
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -485,7 +509,7 @@ jobs:
           pattern: pkg-*
           merge-multiple: true
 
-      # Packages rebuilt by a smoke retry; empty when nothing was rebuilt.
+      # Published packages rebuilt by a smoke re-check; empty when nothing was rebuilt.
       - uses: actions/download-artifact@v8
         continue-on-error: true
         with:

@@ -6,7 +6,7 @@ _verified/
 smoke-logs/
 .smoke-verified/
 .srcdest/
-.ccache/
+.kache/
 .s3-objects.json
 .s3-delete.txt
 packages/*/src/

@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Run a package's startup check, rebuilding it once if it fails.
+# Run a published package's startup check, rebuilding it once if it fails.
 #
-# Source-built packages (those with a build() function) are compiled against the
-# Arch packages that exist on the day they are built. When Arch later bumps a
-# dependency, an old binary can stop starting even though our packaging is fine,
-# so a failure is retried once against a freshly updated container before it is
-# reported. Binary repacks cannot be rebuilt at all, so they fail immediately.
+# This is for re-checks of already-published source builds (those with a build()
+# function) after Arch bumps a runtime dependency. The old binary can stop
+# starting even though our packaging is fine, so the re-check retries once
+# against current Arch packages before reporting the failure. Packages built in
+# the current run are tested without this retry, and binary repacks cannot be
+# rebuilt at all, so they fail immediately.
 #
 # Usage: scripts/smoke-with-retry.sh <package>
 #
