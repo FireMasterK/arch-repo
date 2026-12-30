@@ -90,7 +90,7 @@ build() {
     -DCMAKE_INSTALL_PREFIX="$srcdir/capstone-static" \
     -DCMAKE_C_COMPILER=clang \
     -DCMAKE_C_FLAGS="-march=x86-64-v3 -mtune=generic -O3 -fno-stack-protector -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -fPIC"
-  cmake --build capstone-build
+  cmake --build capstone-build --parallel "$(nproc)"
   cmake --install capstone-build
 
   cd "$_upstream"

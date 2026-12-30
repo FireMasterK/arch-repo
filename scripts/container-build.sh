@@ -59,7 +59,10 @@ install_kache
 # in the workspace so CI can restore/save it between runs; the runtime
 # directory (sockets, logs, event log) stays on scratch space.
 mkdir -p /etc/makepkg.conf.d
-printf 'BUILDENV=(!distcc color !ccache check !sign)\nPATH="/usr/lib/kache:$PATH"\n' \
+# Arch's stock makepkg.conf leaves MAKEFLAGS commented out, which makes plain
+# `make` calls run serially. Set it here so every non-CMake/Ninja stage uses
+# all cores without each PKGBUILD repeating -j$(nproc).
+printf 'BUILDENV=(!distcc color !ccache check !sign)\nPATH="/usr/lib/kache:$PATH"\nMAKEFLAGS="-j%s"\n' "$(nproc)" \
   >/etc/makepkg.conf.d/10-kache.conf
 export KACHE_CACHE_DIR=${KACHE_CACHE_DIR:-$root/.kache}
 export KACHE_RUNTIME_DIR=${KACHE_RUNTIME_DIR:-/tmp/kache-runtime}
