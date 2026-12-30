@@ -2,8 +2,8 @@
 # Based on the AUR lightning-matrix-appimage package.
 
 pkgname=lightning-matrix
-pkgver=0.10.7
-pkgrel=33
+pkgver=0.11.1
+pkgrel=1
 pkgdesc='Native Qt 6 Matrix desktop client using the official Rust Matrix SDK'
 arch=('x86_64')
 url='https://www.lightning-matrix.org/'
@@ -146,7 +146,7 @@ _rustflags=(-C target-cpu=x86-64-v3 "-C link-arg=-fuse-ld=$_linker")
 _upstream="lightning-${pkgver}"
 
 source=("${_upstream}.tar.gz::https://github.com/Mizerd/lightning/archive/refs/tags/v${pkgver}.tar.gz")
-sha256sums=('c1c07f0f905d1bfdd774a50979754e2551a4f60a62dd0aa1940db97e98aa7fee')
+sha256sums=('7efa8729b2845865fda3c1bc6a5d6951051088540f46f9b7c74203dfeb552414')
 
 prepare() {
   # CMake drives cargo with --offline --locked, so the crates pinned by

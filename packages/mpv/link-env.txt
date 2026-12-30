@@ -16,7 +16,7 @@ libcdio.so.21	libcdio
 libcdio_cdda.so.2	libcdio-paranoia
 libcdio_paranoia.so.2	libcdio-paranoia
 libcurl.so.4	curl
-libdisplay-info.so.3	libdisplay-info
+libdisplay-info.so.4	libdisplay-info
 libdovi.so.3	libdovi
 libdrm.so.2	libdrm
 libdvdnav.so.4	libdvdnav

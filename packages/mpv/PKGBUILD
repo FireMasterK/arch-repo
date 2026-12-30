@@ -22,7 +22,7 @@ pkgname=mpv
 # itself lives in .PKGINFO, which is what pacman compares.
 epoch=2
 pkgver=0.42.0
-pkgrel=8
+pkgrel=9
 pkgdesc='a free, open source, and cross-platform media player (statically linked media stack)'
 arch=('x86_64')
 url='https://mpv.io/'
@@ -169,7 +169,7 @@ options=('!debug')
 _ffmpegver=9.1
 _libplacebover=7.387.0
 _libassver=0.17.5
-_dav1dver=1.5.5
+_dav1dver=1.6.0
 # libplacebo generates its OpenGL loader with glad, which upstream ships as a
 # git submodule and the GitHub tarball therefore lacks. This is the commit the
 # v7.387.0 tag points at, so the input is pinned like any other tarball.
@@ -200,7 +200,7 @@ sha256sums=('bcfebbfa2b65a6d88dc97ea18117831072373e38b5785a2afb874ed4df5070dd'
             '1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433'
             'f9e62d3774a9c4cfd198ec3abaa88294aaade2e31c04d5ab02bcf4abc98b1df5'
             'fa286fc9ee1ba3b932703a3df7b8474d01dc8abe29ec69b6fa68781dc4bf7acc'
-            '76ad07ab121d68407b64a6f50f540c90ca0b066d178bdc9adbea14acf4ce25a9'
+            'e3793e721f13318e5793f6c6d38dd4584a53870b24a39af76f1ad2cb2c6d294a'
             '33dbeae44d8315ece57e14eba4b1b4a02ac5406d1c4f49cd20048c91522a6b9a'
             'f865d677f8ad39c79dde69186629cb6468c2b289c4156dbb8dec8e68b0131b40'
             '4fd5c5fb31905ae78d1c0928ec7243e83afe9e4ceeb79979d8cde64e70c67853')
