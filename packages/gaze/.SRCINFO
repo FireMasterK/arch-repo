@@ -1,7 +1,7 @@
 pkgbase = gaze
 	pkgdesc = Daemon, CLI and PAM integration for Gaze face authentication
-	pkgver = 0.6.2
-	pkgrel = 2
+	pkgver = 0.7.0
+	pkgrel = 1
 	url = https://gaze.gundulabs.com
 	install = gaze.install
 	arch = x86_64
@@ -34,7 +34,7 @@ pkgbase = gaze
 	options = !lto
 	backup = etc/dbus-1/system.d/com.gundulabs.Gaze.conf
 	backup = etc/gaze/config.toml
-	source = gaze-0.6.2.tar.gz::https://github.com/GunduLabs/gaze/archive/refs/tags/v0.6.2.tar.gz
-	sha256sums = 99776788c45f8df1080eb0301bb933ed922a8402a6f190bb6f894f08e7610736
+	source = gaze-0.7.0.tar.gz::https://github.com/GunduLabs/gaze/archive/refs/tags/v0.7.0.tar.gz
+	sha256sums = 7773c20422bd3ef3dd5e906892b49e06ef2a236ca617a2ca99a76d7450697bf5
 
 pkgname = gaze

@@ -5,8 +5,8 @@
 # profile.conf). The packaged file list matches upstream's Arch package.
 
 pkgname=gaze
-pkgver=0.6.2
-pkgrel=2
+pkgver=0.7.0
+pkgrel=1
 pkgdesc='Daemon, CLI and PAM integration for Gaze face authentication'
 arch=('x86_64')
 url='https://gaze.gundulabs.com'
@@ -69,7 +69,7 @@ _opencv_version=4.14.0
 _ort_version=1.32.0
 
 source=("${_upstream}.tar.gz::https://github.com/GunduLabs/gaze/archive/refs/tags/v${pkgver}.tar.gz")
-sha256sums=('99776788c45f8df1080eb0301bb933ed922a8402a6f190bb6f894f08e7610736')
+sha256sums=('7773c20422bd3ef3dd5e906892b49e06ef2a236ca617a2ca99a76d7450697bf5')
 
 # BOLT needs relocations and a linker whose PLT layout llvm-bolt understands.
 # lld keeps the 16-byte PLT header mold turns into an 18-byte one; see
