@@ -151,8 +151,13 @@ built=(./*.pkg.tar.zst)
 out=$root/out
 mkdir -p "$out"
 # Drop stale packages for this package so out/ only holds the new build; the
-# smoke retry selects the newest file there.
-rm -f "$out/$PACKAGE"-[0-9]*.pkg.tar.zst "$out/$PACKAGE"-debug-*.pkg.tar.zst
+# smoke retry selects the newest file there. Match the package name exactly so
+# a longer sibling (nvdriver-firmware-615) is not removed with nvdriver-firmware.
+while IFS= read -r stale; do
+  [[ -n $stale ]] || continue
+  rm -f "$stale"
+done < <(package_files "$out" "$PACKAGE")
+rm -f "$out/$PACKAGE"-debug-*.pkg.tar.zst
 
 # makepkg (pacman 7) writes the epoch into the package filename, as in
 # "mpv-2:0.42.0-1-x86_64.pkg.tar.zst". A colon is rejected by

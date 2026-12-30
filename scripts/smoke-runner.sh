@@ -102,12 +102,13 @@ pass() {
 
 # Find a sibling package staged in /pkgs (scripts/smoke-test.sh fills it from
 # this run's artifacts and, when needed, from the published release).
+# shellcheck source=/dev/null
+source /smoke-scripts/lib.sh
 find_package_file() {
   local name=$1
   # Newest first: a rebuild of the same upstream version bumps pkgrel, and the
   # retest must exercise that package rather than the one that just failed.
-  find /pkgs -maxdepth 1 -type f -name "${name}-[0-9]*.pkg.tar.zst" 2>/dev/null |
-    sort -V | tail -n 1
+  newest_package_file /pkgs "$name"
 }
 
 install_package() {

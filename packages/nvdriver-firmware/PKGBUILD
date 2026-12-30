@@ -1,60 +1,70 @@
 # Maintainer: Kavin <20838718+FireMasterK@users.noreply.github.com>
 # Official signed R580 GSP-RM firmware images packaged from nvdriver-firmware.
 #
-# The default nvdriver ga10x profile is 580 and requests
-# nvidia/580.178.04/gsp_ga10x.bin, falling back to the retained
-# /usr/lib/firmware/nvdriver/580.178.04/ store when nvidia-utils does not ship
-# that release. The GMCAPI profiles (615/620+) are for AD10x/GB20x only, so
-# GA10x boards still need this R580 image. Keep this package on 580.178.04
-# rather than following the newest firmware release.
+# The default nvdriver ga10x profile is 580. 580.178.04 is the default release
+# and stays this package's pkgver. The same R580 runtime can also request
+# 580.196.07, so both images ship here. Newer majors live in
+# nvdriver-firmware-615 and nvdriver-firmware-620; installing those leaves this
+# default in place.
 #
-# The archive, installer and mkinitcpio drop-in are pinned so a pkgver bump is
+# The archives, installer and mkinitcpio drop-in are pinned so a pkgver bump is
 # the only thing that changes what this package downloads.
 
 pkgname=nvdriver-firmware
 pkgver=580.178.04
-pkgrel=2
-pkgdesc='Official NVIDIA R580 GSP-RM firmware (580.178.04) for nvdriver'
+pkgrel=3
+pkgdesc='Official NVIDIA R580 GSP-RM firmware (580.178.04, 580.196.07) for nvdriver'
 arch=('x86_64')
 url='https://github.com/nvdriver/nvdriver-firmware'
 license=('LicenseRef-NVIDIA')
 
 # Pinned to the nvdriver revision whose installer and manifest schema stage
-# this release; the drop-in comes from the same revision's packaging tree.
+# these releases; the drop-in comes from the same revision's packaging tree.
 _nvdriver_commit=be3dcf1c6bfbb255380645ac77970b9ecee02262
-_asset="nvidia-linux-x86_64-${pkgver}-firmware.tar.zst"
+_releases=('580.178.04' '580.196.07')
 
 makedepends=('python')
-noextract=("$_asset") # prepare() unpacks the release next to manifest.json.
+noextract=('nvidia-linux-x86_64-580.178.04-firmware.tar.zst'
+           'nvidia-linux-x86_64-580.196.07-firmware.tar.zst')
 options=('!strip' '!debug')
 backup=('etc/mkinitcpio.conf.d/51-nvdriver-firmware.conf')
 
 source=(
-  "${_asset}::https://github.com/nvdriver/nvdriver-firmware/releases/download/linux-v${pkgver}/${_asset}"
   "install_gsp_firmware.py::https://raw.githubusercontent.com/nvdriver/nvdriver/${_nvdriver_commit}/tools/install_gsp_firmware.py"
   "51-nvdriver-firmware.conf::https://raw.githubusercontent.com/nvdriver/nvdriver/${_nvdriver_commit}/packaging/arch/51-nvdriver-firmware.conf"
+  'nvidia-linux-x86_64-580.178.04-firmware.tar.zst::https://github.com/nvdriver/nvdriver-firmware/releases/download/linux-v580.178.04/nvidia-linux-x86_64-580.178.04-firmware.tar.zst'
+  'nvidia-linux-x86_64-580.196.07-firmware.tar.zst::https://github.com/nvdriver/nvdriver-firmware/releases/download/linux-v580.196.07/nvidia-linux-x86_64-580.196.07-firmware.tar.zst'
 )
-sha256sums=('90fb51959d7363dc9f6c9d2944a9a5f1e648b674ccd7b88a1b1649ff3bcc1919'
-            '131c4a3678040b2572aa7024c37cdf8b76877cf130d09717104dfade39d1c51e'
-            '872bb520bad25fe91171a00f9e857594cf16f7ba8d418a6b020f999a499f774e')
+sha256sums=('131c4a3678040b2572aa7024c37cdf8b76877cf130d09717104dfade39d1c51e'
+            '872bb520bad25fe91171a00f9e857594cf16f7ba8d418a6b020f999a499f774e'
+            '90fb51959d7363dc9f6c9d2944a9a5f1e648b674ccd7b88a1b1649ff3bcc1919'
+            'ca28e5f47b7ef83f2af81018666a87d813cb7d075fd44649723a6e3b438dcca5')
 
 prepare() {
   # Stage as a regular user: the upstream installer verifies every file
   # against manifest.json, and its root-only safety checks would treat
   # fakeroot as real root and reject a build tree it does not own as root.
-  local release="$srcdir/release" stage="$srcdir/stage" manifest
-  rm -rf "$release" "$stage"
-  install -d "$release" "$stage"
+  local release stage manifest asset version
+  local -a archives=()
+  stage="$srcdir/stage"
+  rm -rf "$stage"
+  install -d "$stage"
 
-  bsdtar -xf "$srcdir/$_asset" -C "$release"
-  manifest=$(find "$release" -maxdepth 2 -type f -name manifest.json -print -quit)
-  if [[ -z $manifest ]]; then
-    error "manifest.json is missing from $_asset"
-    return 1
-  fi
+  for version in "${_releases[@]}"; do
+    asset="nvidia-linux-x86_64-${version}-firmware.tar.zst"
+    release="$srcdir/release-$version"
+    rm -rf "$release"
+    install -d "$release"
+    bsdtar -xf "$srcdir/$asset" -C "$release"
+    manifest=$(find "$release" -maxdepth 2 -type f -name manifest.json -print -quit)
+    if [[ -z $manifest ]]; then
+      error "manifest.json is missing from $asset"
+      return 1
+    fi
+    archives+=("$(dirname -- "$manifest")")
+  done
 
-  python3 "$srcdir/install_gsp_firmware.py" --destdir "$stage" \
-    "$(dirname -- "$manifest")"
+  python3 "$srcdir/install_gsp_firmware.py" --destdir "$stage" "${archives[@]}"
 }
 
 package() {

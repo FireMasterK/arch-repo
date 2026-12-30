@@ -94,8 +94,8 @@ else
       name=$(basename "$dir")
       # Artifacts are staged flat in PKG_DIR, or kept next to the PKGBUILD once
       # the package has been published.
-      if compgen -G "$pkg_dir/$name-[0-9]*.pkg.tar.zst" >/dev/null ||
-        compgen -G "$dir$name-[0-9]*.pkg.tar.zst" >/dev/null; then
+      if [[ -n $(newest_package_file "$pkg_dir" "$name") ||
+        -n $(newest_package_file "$dir" "$name") ]]; then
         printf '%s\n' "$name"
       fi
     done

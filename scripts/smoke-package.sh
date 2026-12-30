@@ -32,7 +32,7 @@ pkg=$1
 pkg_dir=${PKG_DIR:-$root/out}
 
 # Built here: test that artifact (smoke-with-retry rebuilds it on failure).
-if compgen -G "$pkg_dir/$pkg-[0-9]*.pkg.tar.zst" >/dev/null; then
+if [[ -n $(newest_package_file "$pkg_dir" "$pkg") ]]; then
   exec bash "$here/smoke-with-retry.sh" "$pkg"
 fi
 

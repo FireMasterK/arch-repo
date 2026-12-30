@@ -37,8 +37,7 @@ log_dir=${LOG_DIR:-$root/smoke-logs}/${LOG_SUBDIR:-$pkg}
 
 [[ -d $root/packages/$pkg ]] || die "unknown package: $pkg"
 
-shopt -s nullglob
-packages=("$pkg_dir/$pkg"-[0-9]*.pkg.tar.zst)
+mapfile -t packages < <(package_files "$pkg_dir" "$pkg")
 if ((${#packages[@]} == 0)); then
   log "$pkg: no built package in $pkg_dir, skipping startup check"
   exit 2
@@ -54,7 +53,7 @@ mkdir -p "$log_dir"
 # repo so a package whose sibling was not rebuilt is still testable.
 stage=$(mktemp -d "${TMPDIR:-/tmp}/smoke-pkgs-$pkg.XXXXXX")
 trap 'rm -rf "$stage"' EXIT
-cp -f "$pkg_dir/$pkg"-[0-9]*.pkg.tar.zst "$stage"/
+cp -f "${packages[@]}" "$stage"/
 
 sibling_deps() {
   # depends entries that name a package directory in this repo.
@@ -67,7 +66,9 @@ sibling_deps() {
 }
 
 for dep in $(sibling_deps); do
-  if cp -f "$pkg_dir/$dep"-[0-9]*.pkg.tar.zst "$stage"/ 2>/dev/null; then
+  mapfile -t dep_files < <(package_files "$pkg_dir" "$dep")
+  if ((${#dep_files[@]})); then
+    cp -f "${dep_files[@]}" "$stage"/
     continue
   fi
   rc=0

@@ -169,7 +169,7 @@ for dir in "$root"/packages/*/; do
   builds_from_source "$root" "$pkg" || continue
   name=$(sed -n 's/^pkgname = //p' "$dir/.SRCINFO" 2>/dev/null | head -n 1)
   [[ -n $name ]] || continue
-  file=$(find "$repo" -maxdepth 1 -name "$name-[0-9]*.pkg.tar.zst" | sort -V | tail -n 1)
+  file=$(newest_package_file "$repo" "$name")
   [[ -n $file ]] || continue
   tmp=$(mktemp)
   bsdtar -xOf "$file" .BUILDINFO 2>/dev/null | grep '^installed = ' >"$tmp" || true
@@ -213,10 +213,16 @@ if [[ $dry_run != 1 ]]; then
     # untracked until its next build. The trailing `|| true` keeps pipefail
     # from turning that empty grep result into a fatal error and aborting the
     # first publish against an empty bucket.
-    key=$(aws s3api list-objects-v2 "${aws_opts[@]}" --bucket "$bucket" \
+    key=''
+    while IFS= read -r candidate; do
+      [[ -n $candidate ]] || continue
+      package_filename_matches "${candidate##*/}" "$name" || continue
+      if [[ -z $key ]] || [[ $(printf '%s\n' "$key" "$candidate" | sort -V | tail -n 1) == "$candidate" ]]; then
+        key=$candidate
+      fi
+    done < <(aws s3api list-objects-v2 "${aws_opts[@]}" --bucket "$bucket" \
       --prefix "$prefix$name-" --query 'Contents[].Key' --output text 2>/dev/null |
-      tr '\t' '\n' | grep -E "^${prefix}${name}-[0-9].*\.pkg\.tar\.zst$" |
-      sort -V | tail -n 1 || true)
+      tr '\t' '\n' || true)
     [[ -n $key ]] || continue
     tmp=$(mktemp -d)
     if aws s3 cp "${aws_opts[@]}" --only-show-errors "s3://$bucket/$key" \
@@ -322,13 +328,10 @@ for name in "${removed[@]}"; do
   fi
   while IFS= read -r key; do
     [[ -n $key ]] || continue
+    package_filename_matches "${key##*/}" "$name" || continue
     log "removing object: $key"
     aws s3 rm "${aws_opts[@]}" --only-show-errors "s3://$bucket/$key" >/dev/null
-  done < <(printf '%s\n' "$keys" | tr '\t' '\n' | awk -v p="${prefix}${name}-" '
-      index($0, p) == 1 {
-        rest = substr($0, length(p) + 1)
-        if (rest ~ /^[0-9].*\.pkg\.tar\.zst(\.sig)?$/) print
-      }')
+  done < <(printf '%s\n' "$keys" | tr '\t' '\n')
 done
 
 # Keep only the newest $keep versions of each package; old objects are only
