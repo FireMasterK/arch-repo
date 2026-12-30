@@ -25,7 +25,9 @@
 | [`nvdriver`](packages/nvdriver/) | [nvdriver](https://github.com/nvdriver/nvdriver) source, precompiled for `linux` | GitHub `commits/master` + `releases/latest`, plus Arch's `linux` version |
 | [`nvdriver-cachyos`](packages/nvdriver-cachyos/) | [nvdriver](https://github.com/nvdriver/nvdriver) source, precompiled for `linux-cachyos` | GitHub `commits/master` + `releases/latest`, plus `cachyos-v3` kernel version |
 | [`nvdriver-cachyos-bore-lto`](packages/nvdriver-cachyos-bore-lto/) | [nvdriver](https://github.com/nvdriver/nvdriver) source, precompiled for `linux-cachyos-bore-lto` | GitHub `commits/master` + `releases/latest`, plus `cachyos-v3` kernel version |
-| [`nvdriver-firmware`](packages/nvdriver-firmware/) | [nvdriver-firmware](https://github.com/nvdriver/nvdriver-firmware) R580 GSP-RM firmware archive | pinned NVIDIA R580 release (`580.178.04`) |
+| [`nvdriver-firmware`](packages/nvdriver-firmware/) | [nvdriver-firmware](https://github.com/nvdriver/nvdriver-firmware) R580 GSP-RM firmware archives | pinned NVIDIA R580 releases (`580.178.04` default, `580.196.07`) |
+| [`nvdriver-firmware-615`](packages/nvdriver-firmware-615/) | [nvdriver-firmware](https://github.com/nvdriver/nvdriver-firmware) 615 GSP-RM firmware archive | pinned NVIDIA release (`615.71.09`); depends on the default 580 package |
+| [`nvdriver-firmware-620`](packages/nvdriver-firmware-620/) | [nvdriver-firmware](https://github.com/nvdriver/nvdriver-firmware) R620 GSP-RM firmware archives | pinned NVIDIA R620 releases (`620.70.06`, `620.73.04`, `620.85.02`); depends on the default 580 package |
 | [`braid`](packages/braid/) | [Braid](https://github.com/FireMasterK/braid) source (daemon, CLI, GTK app) | GitHub `commits/main` |
 | [`braid-gnome-extension`](packages/braid-gnome-extension/) | [Braid](https://github.com/FireMasterK/braid) GNOME Shell extension source | GitHub `commits/main` |
 | [`braid-nautilus`](packages/braid-nautilus/) | [Braid](https://github.com/FireMasterK/braid) Nautilus extension source | GitHub `commits/main` |

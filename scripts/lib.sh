@@ -103,11 +103,49 @@ builds_from_source() {
   grep -qE '^[[:space:]]*build[[:space:]]*\(\)' "$1/packages/$2/PKGBUILD"
 }
 
+# package_filename_matches <filename> <pkgname>
+# True when <filename> is exactly <pkgname>-<pkgver>-<pkgrel>-<arch>.pkg.tar.zst
+# (a trailing .sig is ignored). pkgver cannot contain a hyphen, so a longer
+# package whose name starts with this one — nvdriver-firmware-615 next to
+# nvdriver-firmware — does not match.
+package_filename_matches() {
+  local file=${1##*/} name=$2 rest ver rel arch
+  file=${file%.sig}
+  [[ $file == *.pkg.tar.zst ]] || return 1
+  rest=${file%.pkg.tar.zst}
+  arch=${rest##*-}
+  [[ -n $arch && $arch != "$rest" ]] || return 1
+  rest=${rest%-"$arch"}
+  rel=${rest##*-}
+  [[ $rel =~ ^[0-9]+$ ]] || return 1
+  rest=${rest%-"$rel"}
+  [[ $rest == "$name"-* ]] || return 1
+  ver=${rest#"$name"-}
+  [[ -n $ver && $ver != *-* ]]
+}
+
+# package_files <directory> <pkgname>
+# Prints every package file in <directory> that belongs to <pkgname>.
+package_files() {
+  local dir=$1 name=$2 file
+  [[ -d $dir ]] || return 0
+  for file in "$dir"/*.pkg.tar.zst; do
+    [[ -e $file ]] || continue
+    package_filename_matches "$file" "$name" && printf '%s\n' "$file"
+  done
+}
+
+# newest_package_file <directory> <pkgname>
+# Prints the newest package file for <pkgname> in <directory>, or nothing.
+newest_package_file() {
+  package_files "$1" "$2" | sort -V | tail -n 1
+}
+
 # published_filename <repo-url> <db-name> <package>
 # Prints the newest published package file for <package>, or nothing when the
 # package is not in the published repository.
 published_filename() {
-  local repo_url=$1 db_name=$2 name=$3 db names
+  local repo_url=$1 db_name=$2 name=$3 db names file
   [[ -n $repo_url ]] || return 1
   db=$(mktemp)
   if ! curl -fsSL --retry 2 --max-time 60 "${repo_url%/}/$db_name.db" -o "$db"; then
@@ -116,8 +154,9 @@ published_filename() {
   fi
   names=$(tar -xzOf "$db" --wildcards '*/desc' 2>/dev/null || true)
   rm -f "$db"
-  grep -E '^[^/]+\.pkg\.tar\.zst$' <<<"$names" |
-    grep -E "^${name}-[0-9]" | sort -V | tail -n 1
+  while IFS= read -r file; do
+    package_filename_matches "$file" "$name" && printf '%s\n' "$file"
+  done < <(grep -E '^[^/]+\.pkg\.tar\.zst$' <<<"$names") | sort -V | tail -n 1
 }
 
 # sync_verified <verified-dir> <repo-root>

@@ -1,0 +1,24 @@
+pkgbase = nvdriver-firmware-620
+	pkgdesc = Official NVIDIA R620 GSP-RM firmware (620.70.06, 620.73.04, 620.85.02) for nvdriver
+	pkgver = 620.85.02
+	pkgrel = 1
+	url = https://github.com/nvdriver/nvdriver-firmware
+	arch = x86_64
+	license = LicenseRef-NVIDIA
+	makedepends = python
+	depends = nvdriver-firmware
+	noextract = nvidia-linux-x86_64-620.70.06-firmware.tar.zst
+	noextract = nvidia-linux-x86_64-620.73.04-firmware.tar.zst
+	noextract = nvidia-linux-x86_64-620.85.02-firmware.tar.zst
+	options = !strip
+	options = !debug
+	source = install_gsp_firmware.py::https://raw.githubusercontent.com/nvdriver/nvdriver/be3dcf1c6bfbb255380645ac77970b9ecee02262/tools/install_gsp_firmware.py
+	source = nvidia-linux-x86_64-620.70.06-firmware.tar.zst::https://github.com/nvdriver/nvdriver-firmware/releases/download/linux-v620.70.06/nvidia-linux-x86_64-620.70.06-firmware.tar.zst
+	source = nvidia-linux-x86_64-620.73.04-firmware.tar.zst::https://github.com/nvdriver/nvdriver-firmware/releases/download/linux-v620.73.04/nvidia-linux-x86_64-620.73.04-firmware.tar.zst
+	source = nvidia-linux-x86_64-620.85.02-firmware.tar.zst::https://github.com/nvdriver/nvdriver-firmware/releases/download/linux-v620.85.02/nvidia-linux-x86_64-620.85.02-firmware.tar.zst
+	sha256sums = 131c4a3678040b2572aa7024c37cdf8b76877cf130d09717104dfade39d1c51e
+	sha256sums = c34f27067352980327e4a1286ac4eecf13387d547b4d76ea098916a9d564a97a
+	sha256sums = 7a5538cc791f799ec5059942fe9a0fcec24b4d9f683ea44949f3783cd6aea24a
+	sha256sums = 0b29402c19aaa87b0a50780f25239c4a6964633c5d8a871f7d085ce24ae929d1
+
+pkgname = nvdriver-firmware-620

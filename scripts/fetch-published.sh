@@ -83,8 +83,14 @@ if [[ -z ${S3_PUBLIC_BASE_URL:-} ]]; then
     log "warning: $pkg: could not list s3://$bucket/$prefix"
     exit 3
   }
-  key=$(printf '%s\n' "$keys" | tr '\t' '\n' |
-    grep -E "^${prefix}${pkg}-[0-9].*\.pkg\.tar\.zst$" | sort -V | tail -n 1 || true)
+  key=''
+  while IFS= read -r candidate; do
+    [[ -n $candidate ]] || continue
+    package_filename_matches "${candidate##*/}" "$pkg" || continue
+    if [[ -z $key ]] || [[ $(printf '%s\n' "$key" "$candidate" | sort -V | tail -n 1) == "$candidate" ]]; then
+      key=$candidate
+    fi
+  done < <(printf '%s\n' "$keys" | tr '\t' '\n')
   if [[ -z $key ]]; then
     log "$pkg: not in the published repository"
     exit 2

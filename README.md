@@ -169,10 +169,12 @@ cannot be uploaded as a CI artifact or used unescaped in a URL, so
 the epoch in `.PKGINFO` alone — that is what pacman compares, so `2:0.42.0-1`
 still beats `1:0.42.0-3`.
 
-Packages without an `update.sh` are built only when forced (by a push that
+Packages without an `update.sh` are rebuilt when forced (by a push that
 touched them, below, or by a manual `force`), so they can be maintained by
-hand. A push to `main` also rebuilds the packages it touched, with a `pkgrel`
-bump; that is how hand-edited PKGBUILDs get published.
+hand. A package the repository has never published is scheduled even without
+an updater, the same way an unpublished package with an updater is. A push to
+`main` also rebuilds the packages it touched, with a `pkgrel` bump; that is
+how hand-edited PKGBUILDs get published.
 
 Source packages (a PKGBUILD with a `build()`) are rebuilt on every such push.
 Binary repacks are rebuilt only when the push changes what they download —

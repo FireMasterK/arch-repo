@@ -149,13 +149,33 @@ def soname_owner(
     return candidates[0]
 
 
+def package_filename_matches(filename: str, package: str) -> bool:
+    """True when filename is package-pkgver-pkgrel-arch.pkg.tar.zst.
+
+    pkgver cannot contain a hyphen, so a longer package name that starts with
+    this one does not match.
+    """
+    name = filename[: -len(".pkg.tar.zst")] if filename.endswith(".pkg.tar.zst") else ""
+    if not name or "-" not in name:
+        return False
+    rest, arch = name.rsplit("-", 1)
+    if not arch or "-" not in rest:
+        return False
+    rest, rel = rest.rsplit("-", 1)
+    if not rel.isdigit() or not rest.startswith(package + "-"):
+        return False
+    ver = rest[len(package) + 1 :]
+    return bool(ver) and "-" not in ver
+
+
 def find_tarball(root: pathlib.Path, pkg_dir: pathlib.Path, package: str) -> pathlib.Path | None:
     """The newest built package, staged flat in PKG_DIR or kept beside the PKGBUILD."""
     tarballs = sorted(
         path
         for directory in (pkg_dir, root / "packages" / package)
-        for path in directory.glob(f"{package}-[0-9]*.pkg.tar.zst")
-        if "-debug-" not in path.name
+        if directory.is_dir()
+        for path in directory.glob("*.pkg.tar.zst")
+        if package_filename_matches(path.name, package) and "-debug-" not in path.name
     )
     return tarballs[-1] if tarballs else None
 

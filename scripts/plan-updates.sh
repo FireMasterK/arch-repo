@@ -113,13 +113,21 @@ while IFS= read -r dir; do
     continue
   fi
 
-  # Packages without an updater are only built when forced (a push that touched
-  # them, or an explicit `force`), so they can be maintained by hand.
+  # Packages without an updater are rebuilt when forced (a push that touched
+  # them, or an explicit `force`), so they can be maintained by hand. A package
+  # the repository has never published is scheduled anyway: nothing else would
+  # notice it, and waiting for a manual force would leave it unpublished.
   if [[ ! -f $dir/update.sh ]]; then
     versions[$pkg]=$(pkgvar "$dir/PKGBUILD" pkgver)
     if force_pkg "$pkg"; then
       log "$pkg: no updater, scheduling rebuild"
       changed+=("$pkg")
+    else
+      ensure_published
+      if ! package_published "$dir"; then
+        log "$pkg: no updater and not in the published repository, scheduling a build"
+        changed+=("$pkg")
+      fi
     fi
     continue
   fi

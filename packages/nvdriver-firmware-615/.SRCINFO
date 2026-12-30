@@ -1,0 +1,18 @@
+pkgbase = nvdriver-firmware-615
+	pkgdesc = Official NVIDIA 615.71.09 GSP-RM firmware for nvdriver
+	pkgver = 615.71.09
+	pkgrel = 1
+	url = https://github.com/nvdriver/nvdriver-firmware
+	arch = x86_64
+	license = LicenseRef-NVIDIA
+	makedepends = python
+	depends = nvdriver-firmware
+	noextract = nvidia-linux-x86_64-615.71.09-firmware.tar.zst
+	options = !strip
+	options = !debug
+	source = install_gsp_firmware.py::https://raw.githubusercontent.com/nvdriver/nvdriver/be3dcf1c6bfbb255380645ac77970b9ecee02262/tools/install_gsp_firmware.py
+	source = nvidia-linux-x86_64-615.71.09-firmware.tar.zst::https://github.com/nvdriver/nvdriver-firmware/releases/download/linux-v615.71.09/nvidia-linux-x86_64-615.71.09-firmware.tar.zst
+	sha256sums = 131c4a3678040b2572aa7024c37cdf8b76877cf130d09717104dfade39d1c51e
+	sha256sums = 03d76a6bc8be9d720dc29cfd0b55a1f4f7acb1763386973e6a37d9e842910bb8
+
+pkgname = nvdriver-firmware-615
