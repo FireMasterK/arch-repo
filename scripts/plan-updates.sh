@@ -124,7 +124,7 @@ while IFS= read -r dir; do
     continue
   fi
 
-  before=$(pkgvar "$dir/PKGBUILD" pkgver)
+  before_pkgbuild=$(<"$dir/PKGBUILD")
 
   if ! (cd "$dir" && bash update.sh); then
     printf '::warning title=Updater failed::%s\n' "$pkg" >&2
@@ -132,10 +132,16 @@ while IFS= read -r dir; do
     continue
   fi
 
-  after=$(pkgvar "$dir/PKGBUILD" pkgver)
-  versions[$pkg]=$after
+  after_pkgver=$(pkgvar "$dir/PKGBUILD" pkgver)
+  after_pkgbuild=$(<"$dir/PKGBUILD")
+  versions[$pkg]=$after_pkgver
 
-  if [[ $after != "$before" ]]; then
+  # Compare the whole PKGBUILD, not just pkgver. An updater can change the
+  # package without moving pkgver: the precompiled nvdriver packages raise
+  # pkgrel and move _kernelver when their kernel is rebuilt, and mpv raises
+  # pkgrel when one of its vendored libraries moves. Any rewrite from the
+  # updater has to schedule a build, or those updates never publish.
+  if [[ $after_pkgbuild != "$before_pkgbuild" ]]; then
     changed+=("$pkg")
   elif force_pkg "$pkg"; then
     bump_pkgrel "$dir/PKGBUILD"

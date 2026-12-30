@@ -1,0 +1,14 @@
+[Unit]
+Description=Load nvidia_rs desktop driver stack before display-manager
+Documentation=https://github.com/nvdriver/nvdriver
+DefaultDependencies=no
+After=local-fs.target systemd-udev-settle.service
+Before=display-manager.service gdm3.service systemd-logind.service multi-user.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/nvdriver/nvidia-rs-boot.sh
+
+[Install]
+WantedBy=multi-user.target

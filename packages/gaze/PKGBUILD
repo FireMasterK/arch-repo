@@ -209,8 +209,12 @@ package() {
     "$pkgdir/etc/dbus-1/system.d/com.gundulabs.Gaze.conf"
   install -Dm644 packaging/config/com.gundulabs.gaze.policy \
     "$pkgdir/usr/share/polkit-1/actions/com.gundulabs.gaze.policy"
-  install -Dm644 packaging/config/gazed.service \
+  install -Dm644 packaging/systemd/gazed.service \
     "$pkgdir/usr/lib/systemd/system/gazed.service"
+  install -Dm644 packaging/dinit/gazed \
+    "$pkgdir/usr/lib/dinit.d/gazed"
+  install -Dm755 packaging/dinit/gazed-dinit.sh \
+    "$pkgdir/usr/lib/gaze/gazed-dinit"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/gaze/LICENSE"
 
   # BOLT runs on the still-unstripped installed binaries, then makepkg strips

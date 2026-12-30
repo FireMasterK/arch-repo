@@ -25,6 +25,7 @@
 | [`nvdriver`](packages/nvdriver/) | [nvdriver](https://github.com/nvdriver/nvdriver) source, precompiled for `linux` | GitHub `commits/master` + `releases/latest`, plus Arch's `linux` version |
 | [`nvdriver-cachyos`](packages/nvdriver-cachyos/) | [nvdriver](https://github.com/nvdriver/nvdriver) source, precompiled for `linux-cachyos` | GitHub `commits/master` + `releases/latest`, plus `cachyos-v3` kernel version |
 | [`nvdriver-cachyos-bore-lto`](packages/nvdriver-cachyos-bore-lto/) | [nvdriver](https://github.com/nvdriver/nvdriver) source, precompiled for `linux-cachyos-bore-lto` | GitHub `commits/master` + `releases/latest`, plus `cachyos-v3` kernel version |
+| [`nvdriver-firmware`](packages/nvdriver-firmware/) | [nvdriver-firmware](https://github.com/nvdriver/nvdriver-firmware) R580 GSP-RM firmware archive | pinned NVIDIA R580 release (`580.178.04`) |
 | [`braid`](packages/braid/) | [Braid](https://github.com/FireMasterK/braid) source (daemon, CLI, GTK app) | GitHub `commits/main` |
 | [`braid-gnome-extension`](packages/braid-gnome-extension/) | [Braid](https://github.com/FireMasterK/braid) GNOME Shell extension source | GitHub `commits/main` |
 | [`braid-nautilus`](packages/braid-nautilus/) | [Braid](https://github.com/FireMasterK/braid) Nautilus extension source | GitHub `commits/main` |

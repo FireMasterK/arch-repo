@@ -1,0 +1,22 @@
+# nvidia_rs desktop device policy, symlinks, and logind/switcheroo seat tags.
+# Adapted from upstream tools/install_desktop_boot.sh for Arch packaging: the
+# helper lives under /usr/lib/nvdriver instead of /usr/local/sbin.
+#
+# Apply NVreg_DeviceFile{UID,GID,Mode} (when Mode != 0) on device add at
+# priority 72 so udev evaluates later admin rules (73-..99-*.rules) before
+# touching the node once. Covers boot, install-time refresh, reload, and
+# subsequent PCI rebinds.
+ACTION!="add", GOTO="nv_rs_devnode_policy_end"
+SUBSYSTEM=="nvidia-rs-compat", KERNEL=="nvidiactl|nvidia[0-9]*|nvidia-rs-uvm", GOTO="nv_rs_devnode_policy_apply"
+SUBSYSTEM=="misc", KERNEL=="nvidia-rs-rmapi-ctl|nvidia-rs-rmapi-gpu[0-9]*|nvidia-rs-uvm|nvidia-rs-modeset|nvidia-modeset", GOTO="nv_rs_devnode_policy_apply"
+GOTO="nv_rs_devnode_policy_end"
+LABEL="nv_rs_devnode_policy_apply"
+ENV{NV_RS_DEVFILE_APPLY}="", ENV{NV_RS_DEVFILE_UID}="", ENV{NV_RS_DEVFILE_GID}="", ENV{NV_RS_DEVFILE_MODE}=""
+IMPORT{program}="/usr/lib/nvdriver/nvidia-rs-devnode-policy"
+ENV{NV_RS_DEVFILE_APPLY}=="1", OWNER="$env{NV_RS_DEVFILE_UID}", GROUP="$env{NV_RS_DEVFILE_GID}", MODE="$env{NV_RS_DEVFILE_MODE}"
+LABEL="nv_rs_devnode_policy_end"
+KERNEL=="nvidia-rs-uvm", SYMLINK+="nvidia-uvm"
+KERNEL=="nvidia-rs-modeset", SYMLINK+="nvidia-modeset"
+SUBSYSTEM=="drm", KERNEL=="card[0-9]*", DRIVERS=="nvidia_rs", TAG+="seat", TAG+="master-of-seat", TAG+="switcheroo-discrete-gpu"
+SUBSYSTEM=="drm", KERNEL=="renderD[0-9]*", DRIVERS=="nvidia_rs", TAG+="seat", TAG+="switcheroo-discrete-gpu"
+SUBSYSTEM=="pci", DRIVERS=="nvidia_rs", TAG+="seat", TAG+="switcheroo-discrete-gpu"

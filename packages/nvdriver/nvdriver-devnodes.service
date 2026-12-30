@@ -1,7 +1,9 @@
 [Unit]
 Description=Bind nvdriver character devices onto /dev/nvidia*
 Documentation=https://github.com/nvdriver/nvdriver
-After=systemd-modules-load.service systemd-udev-trigger.service
+After=systemd-modules-load.service systemd-udev-trigger.service nvidia-rs-boot.service
+Wants=nvidia-rs-boot.service
+ConditionPathExists=/sys/module/nvidia_rs
 Before=docker.service containerd.service nvidia-cdi-refresh.service nvidia-persistenced.service
 
 [Service]

@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# udev IMPORT{program} helper for 72-nvidia-rs.rules.
+set -euo pipefail
+# shellcheck source=/usr/lib/nvdriver/desktop-lib.sh
+. /usr/lib/nvdriver/desktop-lib.sh
+nv_rs_udev_devnode_policy

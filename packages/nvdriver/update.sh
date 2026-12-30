@@ -56,7 +56,9 @@ if [[ $current_commit != "$head_commit" ]]; then
   read -r status ahead_by < <(
     api_get "/compare/$tag...$head_commit" | jq -er '"\(.status) \(.ahead_by)"'
   ) || die "nvdriver: failed to compare $tag with ${head_commit:0:10}"
-  [[ $status == ahead ]] ||
+  # Release tags can diverge from master (v0.5.0 was cut from a release
+  # branch), but ahead_by still counts master's commits past the merge base.
+  [[ $status == ahead || ( $status == diverged && $ahead_by -gt 0 ) ]] ||
     die "nvdriver: master is not ahead of $tag (status: $status)"
 
   version="$release.r$ahead_by.g${head_commit:0:10}"
@@ -68,7 +70,6 @@ fi
 
 if [[ $current_kernel != "$kernelver" ]]; then
   set_pkgvar "$pkgbuild" _kernelver "$kernelver"
-  set_pkgvar "$pkgbuild" depends "('linux=$kernelver')"
   # A new kernel is a new package even when the driver did not change.
   [[ $current_commit == "$head_commit" ]] && bump_pkgrel "$pkgbuild"
   log "nvdriver: kernel $current_kernel -> $kernelver"

@@ -1,0 +1,20 @@
+pkgbase = nvdriver-firmware
+	pkgdesc = Official NVIDIA R580 GSP-RM firmware (580.178.04) for nvdriver
+	pkgver = 580.178.04
+	pkgrel = 1
+	url = https://github.com/nvdriver/nvdriver-firmware
+	arch = x86_64
+	license = LicenseRef-NVIDIA
+	makedepends = python
+	noextract = nvidia-linux-x86_64-580.178.04-firmware.tar.zst
+	options = !strip
+	options = !debug
+	backup = etc/mkinitcpio.conf.d/51-nvdriver-firmware.conf
+	source = nvidia-linux-x86_64-580.178.04-firmware.tar.zst::https://github.com/nvdriver/nvdriver-firmware/releases/download/linux-v580.178.04/nvidia-linux-x86_64-580.178.04-firmware.tar.zst
+	source = install_gsp_firmware.py::https://raw.githubusercontent.com/nvdriver/nvdriver/be3dcf1c6bfbb255380645ac77970b9ecee02262/tools/install_gsp_firmware.py
+	source = 51-nvdriver-firmware.conf::https://raw.githubusercontent.com/nvdriver/nvdriver/be3dcf1c6bfbb255380645ac77970b9ecee02262/packaging/arch/51-nvdriver-firmware.conf
+	sha256sums = 90fb51959d7363dc9f6c9d2944a9a5f1e648b674ccd7b88a1b1649ff3bcc1919
+	sha256sums = SKIP
+	sha256sums = SKIP
+
+pkgname = nvdriver-firmware

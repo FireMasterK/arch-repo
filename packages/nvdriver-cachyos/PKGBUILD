@@ -13,7 +13,7 @@
 
 pkgname=nvdriver-cachyos
 pkgver=0.4.0.r1957.gbe3dcf1c6b
-pkgrel=1
+pkgrel=2
 pkgdesc='Clean-room Rust NVIDIA kernel driver, precompiled for linux-cachyos'
 arch=('x86_64')
 url='https://github.com/nvdriver/nvdriver'
@@ -24,13 +24,19 @@ _commit=be3dcf1c6bfbb255380645ac77970b9ecee02262
 _kernelver=7.4.0-6
 _headers="https://mirror.cachyos.org/repo/x86_64_v3/cachyos-v3/linux-cachyos-headers-${_kernelver}-x86_64_v3.pkg.tar.zst"
 
-depends=('linux-cachyos=7.4.0-6')
+# nvdriver-firmware provides the official R580 GSP-RM images the default ga10x
+# path requests from the retained /usr/lib/firmware/nvdriver store.
+depends=("linux-cachyos=$_kernelver" 'nvdriver-firmware')
 makedepends=('rustup' 'clang' 'lld' 'llvm' 'python' 'binutils' 'pahole' 'zstd' 'kmod')
-optdepends=('nvidia-580xx-utils: userspace libraries (libcuda, NVML, nvidia-smi)')
+optdepends=('nvidia-580xx-utils: userspace libraries (libcuda, NVML, nvidia-smi)'
+  'nvidia-580xx-dkms: stock 580 kernel modules for the Stage 1 entry and stock fallback'
+  'python-yaml: NVIDIA CDI refresh support for Docker/Podman GPU containers')
 provides=('nvdriver')
-conflicts=('nvdriver' 'nvdriver-git' 'nvdriver-cachyos'
-  'NVIDIA-MODULE' 'nvidia' 'nvidia-dkms' 'nvidia-lts' 'nvidia-open'
-  'nvidia-open-dkms' 'nvidia-580xx-dkms')
+# nvidia-580xx-dkms is deliberately not conflicted: the desktop integration
+# can boot it from the stock fallback entry and use its modeset/drm modules
+# for Stage 1.
+conflicts=('nvdriver' 'nvdriver-git' 'nvdriver-cachyos-bore-lto'
+  'nvidia' 'nvidia-dkms' 'nvidia-lts' 'nvidia-open' 'nvidia-open-dkms')
 options=('!strip' '!debug')
 
 _upstream="nvdriver-$_commit"
@@ -41,12 +47,19 @@ _upstream="nvdriver-$_commit"
 # both keyed by that release, so read it from the extracted headers instead of
 # deriving it from the package version.
 kernelrel() {
-  local builds=("$srcdir"/usr/lib/modules/*/build)
+  local builds=("$srcdir"/usr/lib/modules/*/build) krel
   if [[ ${#builds[@]} -ne 1 || ! -d ${builds[0]} ]]; then
     error 'expected exactly one extracted kernel headers tree'
     return 1
   fi
-  basename -- "$(dirname -- "${builds[0]}")"
+  krel=$(basename -- "$(dirname -- "${builds[0]}")")
+  # The headers package is pinned to _kernelver; refuse to build if the tree
+  # inside it belongs to a different CachyOS kernel version.
+  if [[ $krel != "$_kernelver"-* ]]; then
+    error "extracted headers are for $krel, expected $_kernelver"
+    return 1
+  fi
+  printf '%s\n' "$krel"
 }
 
 source=("$_upstream.tar.gz::https://github.com/nvdriver/nvdriver/archive/$_commit.tar.gz"
@@ -59,7 +72,11 @@ build() {
 
   local krel
   krel=$(kernelrel)
-  make -j"$(nproc)" modules \
+  # Build the core driver and the 580 Stage 1 bridge. The package-local target
+  # skips upstream's stock-module conformance check (clean build roots have no
+  # proprietary NVIDIA modules) and is also what DKMS uses.
+  make -j"$(nproc)" -f Makefile -f "$startdir/modeset-bridge.mk" \
+    modeset-bridge-package \
     KERNEL_UNAME="$krel" \
     KERNEL_SOURCES="$srcdir/usr/lib/modules/$krel/build"
 }
@@ -71,21 +88,41 @@ package() {
   krel=$(kernelrel)
   local dest="$pkgdir/usr/lib/modules/$krel/updates/nvdriver" ko
   install -d "$dest"
-  for ko in kernel-open/*.ko; do
+  for ko in kernel-open/*.ko kernel-open/modeset_bridge/*.ko; do
     zstd -q -19 -T0 -o "$dest/$(basename "$ko").zst" "$ko"
   done
 
   install -Dm644 "$startdir/nvdriver.conf" "$pkgdir/usr/lib/modprobe.d/nvdriver.conf"
-  install -Dm644 "$startdir/nvdriver.modules-load" \
-    "$pkgdir/usr/lib/modules-load.d/nvdriver.conf"
   install -Dm644 "$startdir/70-nvdriver.rules" \
     "$pkgdir/usr/lib/udev/rules.d/70-nvdriver.rules"
+  install -Dm644 "$startdir/72-nvidia-rs.rules" \
+    "$pkgdir/usr/lib/udev/rules.d/72-nvidia-rs.rules"
+  install -Dm644 "$startdir/desktop-lib.sh" \
+    "$pkgdir/usr/lib/nvdriver/desktop-lib.sh"
+  install -Dm755 "$startdir/nvidia-rs-devnode-policy" \
+    "$pkgdir/usr/lib/nvdriver/nvidia-rs-devnode-policy"
+  install -Dm755 "$startdir/nvidia-rs-boot.sh" \
+    "$pkgdir/usr/lib/nvdriver/nvidia-rs-boot.sh"
+  install -Dm644 "$startdir/nvidia-rs-boot.service" \
+    "$pkgdir/usr/lib/systemd/system/nvidia-rs-boot.service"
+  install -Dm755 "$startdir/nvdriver-desktop-boot" \
+    "$pkgdir/usr/bin/nvdriver-desktop-boot"
   install -Dm755 tools/bind_dev_nodes.sh "$pkgdir/usr/bin/nvdriver-bind-dev-nodes"
   install -Dm644 "$startdir/nvdriver-devnodes.service" \
     "$pkgdir/usr/lib/systemd/system/nvdriver-devnodes.service"
   install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
+  ln -s ../nvidia-rs-boot.service \
+    "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/nvidia-rs-boot.service"
   ln -s ../nvdriver-devnodes.service \
     "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/nvdriver-devnodes.service"
+
+  # NVIDIA Container Toolkit's nvidia-cdi-refresh.service regenerates the CDI
+  # spec without the /dev/char mount NVML needs for nvdriver's misc-major nodes,
+  # so patch it from a unit drop-in. The helper is also in the source tree at
+  # tools/patch_cdi.py.
+  install -Dm755 tools/patch_cdi.py "$pkgdir/usr/bin/nvdriver-cdi-patch"
+  install -Dm644 "$startdir/10-nvdriver-dev-char.conf" \
+    "$pkgdir/usr/lib/systemd/system/nvidia-cdi-refresh.service.d/10-nvdriver-dev-char.conf"
 
   install -Dm755 "$startdir/depmod-hook" "$pkgdir/usr/lib/nvdriver/depmod-hook"
   install -Dm644 "$startdir/nvdriver-depmod.hook" \

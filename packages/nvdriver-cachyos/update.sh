@@ -72,8 +72,10 @@ if [[ $current_commit != "$head_commit" ]]; then
   read -r status ahead_by < <(
     api_get "/compare/$tag...$head_commit" | jq -er '"\(.status) \(.ahead_by)"'
   ) || die "nvdriver-cachyos: failed to compare $tag"
-  [[ $status == ahead ]] ||
-    die "nvdriver-cachyos: master is not ahead of $tag"
+  # Release tags can diverge from master (v0.5.0 was cut from a release
+  # branch), but ahead_by still counts master's commits past the merge base.
+  [[ $status == ahead || ( $status == diverged && $ahead_by -gt 0 ) ]] ||
+    die "nvdriver-cachyos: master is not ahead of $tag (status: $status)"
 
   version="$release.r$ahead_by.g${head_commit:0:10}"
   set_pkgvar "$pkgbuild" _commit "$head_commit"
@@ -84,7 +86,6 @@ fi
 
 if [[ $current_kernel != "$kernelver" ]]; then
   set_pkgvar "$pkgbuild" _kernelver "$kernelver"
-  set_pkgvar "$pkgbuild" depends "('linux-cachyos=$kernelver')"
   [[ $current_commit == "$head_commit" ]] && bump_pkgrel "$pkgbuild"
   log "nvdriver-cachyos: kernel $current_kernel -> $kernelver"
 fi

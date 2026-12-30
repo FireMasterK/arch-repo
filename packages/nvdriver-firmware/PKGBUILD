@@ -1,0 +1,69 @@
+# Maintainer: Kavin <20838718+FireMasterK@users.noreply.github.com>
+# Official signed R580 GSP-RM firmware images packaged from nvdriver-firmware.
+#
+# The default nvdriver ga10x profile is 580 and requests
+# nvidia/580.178.04/gsp_ga10x.bin, falling back to the retained
+# /usr/lib/firmware/nvdriver/580.178.04/ store when nvidia-utils does not ship
+# that release. The GMCAPI profiles (615/620+) are for AD10x/GB20x only, so
+# GA10x boards still need this R580 image. Keep this package on 580.178.04
+# rather than following the newest firmware release.
+#
+# The archive, installer and mkinitcpio drop-in are pinned so a pkgver bump is
+# the only thing that changes what this package downloads.
+
+pkgname=nvdriver-firmware
+pkgver=580.178.04
+pkgrel=1
+pkgdesc='Official NVIDIA R580 GSP-RM firmware (580.178.04) for nvdriver'
+arch=('x86_64')
+url='https://github.com/nvdriver/nvdriver-firmware'
+license=('LicenseRef-NVIDIA')
+
+# Pinned to the nvdriver revision whose installer and manifest schema stage
+# this release; the drop-in comes from the same revision's packaging tree.
+_nvdriver_commit=be3dcf1c6bfbb255380645ac77970b9ecee02262
+_asset="nvidia-linux-x86_64-${pkgver}-firmware.tar.zst"
+
+makedepends=('python')
+noextract=("$_asset") # prepare() unpacks the release next to manifest.json.
+options=('!strip' '!debug')
+backup=('etc/mkinitcpio.conf.d/51-nvdriver-firmware.conf')
+
+source=(
+  "${_asset}::https://github.com/nvdriver/nvdriver-firmware/releases/download/linux-v${pkgver}/${_asset}"
+  "install_gsp_firmware.py::https://raw.githubusercontent.com/nvdriver/nvdriver/${_nvdriver_commit}/tools/install_gsp_firmware.py"
+  "51-nvdriver-firmware.conf::https://raw.githubusercontent.com/nvdriver/nvdriver/${_nvdriver_commit}/packaging/arch/51-nvdriver-firmware.conf"
+)
+sha256sums=(
+  '90fb51959d7363dc9f6c9d2944a9a5f1e648b674ccd7b88a1b1649ff3bcc1919'
+  'SKIP'
+  'SKIP'
+)
+
+prepare() {
+  # Stage as a regular user: the upstream installer verifies every file
+  # against manifest.json, and its root-only safety checks would treat
+  # fakeroot as real root and reject a build tree it does not own as root.
+  local release="$srcdir/release" stage="$srcdir/stage" manifest
+  rm -rf "$release" "$stage"
+  install -d "$release" "$stage"
+
+  bsdtar -xf "$srcdir/$_asset" -C "$release"
+  manifest=$(find "$release" -maxdepth 2 -type f -name manifest.json -print -quit)
+  if [[ -z $manifest ]]; then
+    error "manifest.json is missing from $_asset"
+    return 1
+  fi
+
+  python3 "$srcdir/install_gsp_firmware.py" --destdir "$stage" \
+    "$(dirname -- "$manifest")"
+}
+
+package() {
+  cp -a "$srcdir/stage/." "$pkgdir/"
+
+  # Upstream's Arch drop-in adds the retained images to mkinitcpio's FILES so
+  # an initramfs that loads nvdriver has the GSP firmware before switch-root.
+  install -Dm644 "$srcdir/51-nvdriver-firmware.conf" \
+    "$pkgdir/etc/mkinitcpio.conf.d/51-nvdriver-firmware.conf"
+}

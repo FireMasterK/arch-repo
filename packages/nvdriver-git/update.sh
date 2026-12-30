@@ -46,11 +46,13 @@ tag=$(api_get /releases/latest | jq -er '.tag_name | select(type == "string")') 
 release=${BASH_REMATCH[1]}
 
 # ahead_by counts the snapshots since the release, so the version keeps growing
-# between releases instead of repeating a bare commit hash.
+# between releases instead of repeating a bare commit hash. Release tags can
+# diverge from master (v0.5.0 was cut from a release branch), but ahead_by still
+# counts master's commits past the merge base.
 read -r status ahead_by < <(
   api_get "/compare/$tag...$head_commit" | jq -er '"\(.status) \(.ahead_by)"'
 ) || die "nvdriver-git: failed to compare $tag with ${head_commit:0:10}"
-[[ $status == ahead ]] ||
+[[ $status == ahead || ( $status == diverged && $ahead_by -gt 0 ) ]] ||
   die "nvdriver-git: master is not ahead of $tag (status: $status)"
 
 version="$release.r$ahead_by.g${head_commit:0:10}"

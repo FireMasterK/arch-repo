@@ -12,7 +12,7 @@
 
 pkgname=nvdriver-git
 pkgver=0.4.0.r1957.gbe3dcf1c6b
-pkgrel=2
+pkgrel=3
 pkgdesc='Clean-room Rust NVIDIA kernel driver, DKMS-built (development snapshot)'
 arch=('x86_64')
 url='https://github.com/nvdriver/nvdriver'
@@ -21,17 +21,23 @@ license=('MIT' 'GPL-2.0-only')
 # dkms pulls the kernel build chain it uses (gcc, clang, lld, llvm, make, kmod);
 # rustup provides the toolchain pinned by upstream's rust-toolchain.toml and
 # downloads it on first build. The module build also calls python3, and its
-# static checks need binutils (objdump, readelf, nm).
-depends=('dkms' 'rustup' 'python' 'binutils')
+# static checks need binutils (objdump, readelf, nm). nvdriver-firmware ships
+# the official R580 GSP-RM images the default ga10x path requests.
+depends=('dkms' 'rustup' 'python' 'binutils' 'nvdriver-firmware')
 optdepends=(
   'nvidia-580xx-utils: userspace libraries (libcuda, NVML, nvidia-smi) this driver serves'
+  'nvidia-580xx-dkms: stock 580 kernel modules for the Stage 1 entry and stock fallback'
   'linux-headers: build the modules for the stock linux kernel'
+  'python-yaml: NVIDIA CDI refresh support for Docker/Podman GPU containers'
 )
-provides=('nvdriver' 'NVIDIA-MODULE')
+provides=('nvdriver')
 # Only the kernel-module packages conflict: nvidia-utils (the userspace half)
 # stays installed and talks to nvidia_rs through the stock char-major-195 names.
-conflicts=('nvdriver' 'NVIDIA-MODULE' 'nvidia' 'nvidia-dkms' 'nvidia-lts'
-  'nvidia-open' 'nvidia-open-dkms' 'nvidia-580xx-dkms')
+# nvidia-580xx-dkms is deliberately not conflicted: the desktop integration
+# can boot it from the stock fallback entry and use its modeset/drm modules
+# for Stage 1.
+conflicts=('nvdriver' 'nvidia' 'nvidia-dkms' 'nvidia-lts'
+  'nvidia-open' 'nvidia-open-dkms')
 options=('!strip' '!debug')
 
 # Updated by update.sh; the tarball is resolved by commit, not by branch.
@@ -62,6 +68,7 @@ package() {
   # and analysis/ holds the reverse-engineering notes; neither is build input.
   cp -a Makefile utils.mk version.mk rust-toolchain.toml Cargo.toml Cargo.lock \
     LICENSE NOTICE.txt README.md src kernel-open tools abi licenses "$src"/
+  install -m 0644 "$_confdir/modeset-bridge.mk" "$src/modeset-bridge.mk"
 
   # tools/check_kernel_module.py writes its report here after a successful
   # build; an empty directory keeps that path valid without shipping evidence.
@@ -71,26 +78,46 @@ package() {
   # packaged version carries the pinned commit.
   sed "s/@pkgver@/$pkgver/" "$_confdir/dkms.conf" >"$src/dkms.conf"
 
-  # Configuration upstream's install.sh writes to /etc; as package files they
-  # live under /usr so pacman removes them cleanly.
+  # Configuration and desktop integration upstream's install scripts write to
+  # /etc and /usr/local; as package files they live under /usr so pacman
+  # removes them cleanly.
   install -Dm644 "$_confdir/nvdriver.conf" \
     "$pkgdir/usr/lib/modprobe.d/nvdriver.conf"
-  install -Dm644 "$_confdir/nvdriver.modules-load" \
-    "$pkgdir/usr/lib/modules-load.d/nvdriver.conf"
   install -Dm644 "$_confdir/70-nvdriver.rules" \
     "$pkgdir/usr/lib/udev/rules.d/70-nvdriver.rules"
+  install -Dm644 "$_confdir/72-nvidia-rs.rules" \
+    "$pkgdir/usr/lib/udev/rules.d/72-nvidia-rs.rules"
+  install -Dm644 "$_confdir/desktop-lib.sh" \
+    "$pkgdir/usr/lib/nvdriver/desktop-lib.sh"
+  install -Dm755 "$_confdir/nvidia-rs-devnode-policy" \
+    "$pkgdir/usr/lib/nvdriver/nvidia-rs-devnode-policy"
+  install -Dm755 "$_confdir/nvidia-rs-boot.sh" \
+    "$pkgdir/usr/lib/nvdriver/nvidia-rs-boot.sh"
+  install -Dm644 "$_confdir/nvidia-rs-boot.service" \
+    "$pkgdir/usr/lib/systemd/system/nvidia-rs-boot.service"
+  install -Dm755 "$_confdir/nvdriver-desktop-boot" \
+    "$pkgdir/usr/bin/nvdriver-desktop-boot"
 
   # CUDA/NVML userspace opens /dev/nvidia*, which only the proprietary modules
   # create. The helper binds nvdriver's real character devices over those names
-  # at boot, and the unit is enabled because a working driver is the point of
+  # at boot, and the units are enabled because a working driver is the point of
   # installing the package.
   install -Dm755 tools/bind_dev_nodes.sh \
     "$pkgdir/usr/bin/nvdriver-bind-dev-nodes"
   install -Dm644 "$_confdir/nvdriver-devnodes.service" \
     "$pkgdir/usr/lib/systemd/system/nvdriver-devnodes.service"
   install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
+  ln -s ../nvidia-rs-boot.service \
+    "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/nvidia-rs-boot.service"
   ln -s ../nvdriver-devnodes.service \
     "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/nvdriver-devnodes.service"
+
+  # NVIDIA Container Toolkit's nvidia-cdi-refresh.service regenerates the CDI
+  # spec without the /dev/char mount NVML needs for nvdriver's misc-major nodes,
+  # so patch it from a unit drop-in.
+  install -Dm755 tools/patch_cdi.py "$pkgdir/usr/bin/nvdriver-cdi-patch"
+  install -Dm644 "$_confdir/10-nvdriver-dev-char.conf" \
+    "$pkgdir/usr/lib/systemd/system/nvidia-cdi-refresh.service.d/10-nvdriver-dev-char.conf"
 
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
   install -Dm644 NOTICE.txt "$pkgdir/usr/share/licenses/$pkgname/NOTICE"

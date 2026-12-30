@@ -24,16 +24,16 @@ cd "$dir"
 # An updater can be skipped to rebuild the version already in the tree (used by
 # the smoke-test retry, which must not pick up a new upstream release).
 if [[ -f update.sh && ${SKIP_UPDATE:-false} != true ]]; then
-  before=$(pkgvar PKGBUILD pkgver)
+  before_pkgbuild=$(<PKGBUILD)
   bash update.sh
-  after=$(pkgvar PKGBUILD pkgver)
+  after_pkgbuild=$(<PKGBUILD)
 else
-  before='' after=''
+  before_pkgbuild='' after_pkgbuild=''
 fi
 
-# Only bump pkgrel when the version itself did not change; a fresh version
-# always starts at pkgrel=1 (handled by update.sh).
-if [[ ${FORCE:-false} == true && $before == "$after" ]]; then
+# Only bump pkgrel when the updater left the PKGBUILD untouched; a fresh
+# upstream version or kernel pin already sets pkgrel itself (to 1 or +1).
+if [[ ${FORCE:-false} == true && $before_pkgbuild == "$after_pkgbuild" ]]; then
   bump_pkgrel PKGBUILD
 fi
 

@@ -1,0 +1,353 @@
+#!/usr/bin/env bash
+# Install, remove or inspect the GRUB entries for nvdriver's early-boot
+# desktop loader (nvidia-rs-boot.service).
+#
+# The package ships the udev rules, boot script and service under /usr; this
+# helper writes only the machine-specific pieces (/etc/nvdriver/desktop.conf
+# and /etc/grub.d/42_nvidia_rs) and leaves GRUB_DEFAULT untouched. The stock
+# fallback entry and the distribution's default entry stay available.
+set -euo pipefail
+
+# shellcheck source=/dev/null
+. /usr/lib/nvdriver/desktop-lib.sh
+
+CONFIG="/etc/nvdriver/desktop.conf"
+GRUB_ENTRIES="/etc/grub.d/42_nvidia_rs"
+
+usage() {
+    cat <<'EOF'
+Usage: sudo nvdriver-desktop-boot <install|remove|status> [--pci-target BDF|*]
+
+install   write /etc/nvdriver/desktop.conf and /etc/grub.d/42_nvidia_rs with
+          Stage 2 (plus Stage 1 when the modeset bridge and stock 580 modules
+          are installed) and a stock fallback entry, then regenerate grub.cfg
+remove    remove the generated GRUB entries and desktop configuration, then
+          regenerate grub.cfg
+status    show the configured target, installed modules and published entries
+
+Options:
+  --pci-target BDF|*   PCI address passed as nvidia_rs pci_target (default:
+                       first NVIDIA display controller, or '*' for all)
+  -h, --help           show this help
+EOF
+}
+
+if [ "$#" -lt 1 ]; then
+    usage >&2
+    exit 2
+fi
+ACTION="$1"
+shift
+
+PCI_OPTION=""
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --pci-target)
+            [ "$#" -ge 2 ] || { echo "error: --pci-target needs a value" >&2; exit 2; }
+            PCI_OPTION="$2"
+            shift 2
+            ;;
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        *)
+            echo "error: unknown argument '$1'" >&2
+            usage >&2
+            exit 2
+            ;;
+    esac
+done
+
+case "$ACTION" in
+    install|remove|status) ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "error: unknown action '${ACTION}'" >&2; usage >&2; exit 2 ;;
+esac
+
+if [ "$ACTION" != status ] && [ "$(id -u)" -ne 0 ]; then
+    echo "error: run as root: sudo $0 $ACTION" >&2
+    exit 1
+fi
+
+read_config_value() { # read_config_value KEY
+    local key="$1"
+    if [ -r "$CONFIG" ]; then
+        (
+            # shellcheck disable=SC1090
+            . "$CONFIG"
+            case "$key" in
+                NV_RS_PCI_TARGET) printf '%s' "${NV_RS_PCI_TARGET:-}" ;;
+                NV_RS_DEFAULT_STAGE) printf '%s' "${NV_RS_DEFAULT_STAGE:-}" ;;
+            esac
+        )
+    fi
+}
+
+find_kernel_files() {
+    local kver="$1" pkgbase=""
+    if [ -r "/usr/lib/modules/${kver}/pkgbase" ]; then
+        pkgbase="$(tr -d '[:space:]' < "/usr/lib/modules/${kver}/pkgbase")"
+    fi
+    if [ -z "$pkgbase" ]; then
+        pkgbase="linux"
+    fi
+    KERNEL_FILE="vmlinuz-${pkgbase}"
+    INITRD_FILE="initramfs-${pkgbase}.img"
+    if [ ! -f "/boot/${KERNEL_FILE}" ]; then
+        if [ -f /boot/vmlinuz-linux ]; then
+            KERNEL_FILE="vmlinuz-linux"
+            INITRD_FILE="initramfs-linux.img"
+        else
+            echo "error: no kernel image found for ${kver} (looked for /boot/${KERNEL_FILE})" >&2
+            return 1
+        fi
+    fi
+    if [ ! -f "/boot/${INITRD_FILE}" ]; then
+        echo "error: initramfs /boot/${INITRD_FILE} not found for kernel ${kver}" >&2
+        return 1
+    fi
+    return 0
+}
+
+grub_update() {
+    local cfg="${NV_RS_GRUB_CFG:-/boot/grub/grub.cfg}"
+    if command -v grub-mkconfig >/dev/null 2>&1 && [ -d "$(dirname "$cfg")" ]; then
+        grub-mkconfig -o "$cfg"
+    else
+        echo "note: grub-mkconfig or $(dirname "$cfg") is missing; regenerate your GRUB configuration manually" >&2
+    fi
+}
+
+driver_version() {
+    local kver="$1" mod_dir="/usr/lib/modules/$1/updates/nvdriver" bridge version
+    if [ -n "${NV_RS_DRIVER_VERSION:-}" ]; then
+        printf '%s\n' "$NV_RS_DRIVER_VERSION"
+        return 0
+    fi
+    if bridge="$(nv_rs_module_path "$mod_dir" nvidia_rs_modeset_bridge)"; then
+        version="$(modinfo -F version "$bridge" 2>/dev/null || true)"
+        if [ -n "$version" ]; then
+            printf '%s\n' "$version"
+            return 0
+        fi
+    fi
+    printf '580.178.04\n'
+}
+
+stage1_available() {
+    local kver="$1" mod_dir="/usr/lib/modules/$1/updates/nvdriver" bridge stock_modeset stock_drm version
+    bridge="$(nv_rs_module_path "$mod_dir" nvidia_rs_modeset_bridge)" || return 1
+    stock_modeset="$(nv_rs_stock_580_pair_ko "$kver" nvidia-modeset)"
+    stock_drm="$(nv_rs_stock_580_pair_ko "$kver" nvidia-drm)"
+    [ -f "$stock_modeset" ] || return 1
+    [ -f "$stock_drm" ] || return 1
+    version="$(modinfo -F version "$bridge" 2>/dev/null || true)"
+    [ -n "$version" ] || return 1
+    [ "$(modinfo -F version "$stock_modeset" 2>/dev/null || true)" = "$version" ] || return 1
+    [ "$(modinfo -F version "$stock_drm" 2>/dev/null || true)" = "$version" ] || return 1
+    return 0
+}
+
+stock_modules_present() {
+    local kver="$1" name
+    for name in nvidia nvidia_uvm nvidia_modeset nvidia_drm; do
+        modinfo -k "$kver" -n "$name" >/dev/null 2>&1 || return 1
+    done
+    return 0
+}
+
+do_status() {
+    local kver pci_target
+    kver="$(uname -r)"
+    pci_target="$(read_config_value NV_RS_PCI_TARGET)"
+    echo "kernel: ${kver}"
+    echo "module directory: /usr/lib/modules/${kver}/updates/nvdriver"
+    if [ -n "$pci_target" ]; then
+        echo "configured PCI target: ${pci_target}"
+    else
+        echo "configured PCI target: (not set; boot script auto-detects)"
+    fi
+    if [ -f "$GRUB_ENTRIES" ]; then
+        echo "GRUB entries: ${GRUB_ENTRIES}"
+        grep '^menuentry ' "$GRUB_ENTRIES" || true
+    else
+        echo "GRUB entries: none (${GRUB_ENTRIES} not installed)"
+    fi
+    driver_version="$(driver_version "$kver")"
+    if stage1_available "$kver"; then
+        echo "Stage 1: available (modeset bridge and stock ${driver_version} modules present)"
+    else
+        echo "Stage 1: unavailable (needs nvidia_rs_modeset_bridge.ko and stock ${driver_version} modeset/drm)"
+    fi
+    if stock_modules_present "$kver"; then
+        echo "stock fallback: stock NVIDIA modules found for ${kver}"
+    else
+        echo "stock fallback: stock NVIDIA modules not found for ${kver}"
+    fi
+}
+
+do_install() {
+    local kver root_uuid boot_mount boot_uuid boot_prefix grub_dist
+    local kernel_cmdline rootflags grub_insmods stage_cmdline
+    local pci_target default_stage stage1_ok=0 stock_ok=0
+    local tmp config_tmp
+
+    kver="$(uname -r)"
+    find_kernel_files "$kver"
+
+    if [ -n "$PCI_OPTION" ]; then
+        pci_target="$PCI_OPTION"
+    else
+        pci_target="$(read_config_value NV_RS_PCI_TARGET)"
+        if [ -z "$pci_target" ]; then
+            pci_target="$(nv_rs_detect_pci_target || true)"
+        fi
+    fi
+    if [ -z "$pci_target" ]; then
+        echo "error: no NVIDIA PCI device found; pass --pci-target BDF or '*'" >&2
+        exit 1
+    fi
+    case "$pci_target" in
+        \*|[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]:[0-9a-fA-F][0-9a-fA-F]:[0-9a-fA-F][0-9a-fA-F].[0-7]) ;;
+        *) echo "error: invalid PCI target '${pci_target}'" >&2; exit 1 ;;
+    esac
+    default_stage="$(read_config_value NV_RS_DEFAULT_STAGE)"
+    if [ -n "$default_stage" ]; then
+        case "$default_stage" in
+            stage1|stage2|stock|none|off) ;;
+            *) echo "error: invalid NV_RS_DEFAULT_STAGE '${default_stage}' in ${CONFIG}" >&2; exit 1 ;;
+        esac
+    fi
+
+    if stage1_available "$kver"; then
+        stage1_ok=1
+    fi
+    if stock_modules_present "$kver"; then
+        stock_ok=1
+    fi
+
+    root_uuid="$(findmnt -no UUID /)"
+    boot_mount="$(findmnt -no TARGET --target /boot)"
+    boot_uuid="$(findmnt -no UUID --target /boot)"
+    if [ "$boot_mount" = "/boot" ]; then
+        boot_prefix=""
+    else
+        boot_prefix="/boot"
+    fi
+
+    grub_dist="$(
+        set +u
+        if [ -r /etc/default/grub ]; then . /etc/default/grub >&2; fi
+        printf '%s' "${GRUB_DISTRIBUTOR:-Arch Linux}"
+    )"
+    kernel_cmdline="$(
+        set +u
+        if [ -r /etc/default/grub ]; then . /etc/default/grub >&2; fi
+        for config in /etc/default/grub.d/*.cfg; do
+            if [ -f "$config" ]; then . "$config" >&2; fi
+        done
+        printf '%s %s' "${GRUB_CMDLINE_LINUX_DEFAULT:-}" "${GRUB_CMDLINE_LINUX:-}"
+    )"
+    rootflags="$(sed -n 's/.*\(rootflags=[^ ]*\).*/\1/p' /proc/cmdline | head -n 1)"
+    if [ -n "$rootflags" ]; then
+        case " ${kernel_cmdline} " in
+            *" rootflags="*) ;;
+            *) kernel_cmdline="${kernel_cmdline} ${rootflags}" ;;
+        esac
+    fi
+
+    grub_insmods=""
+    if command -v grub-probe >/dev/null 2>&1; then
+        local partmap fsmod
+        partmap="$(grub-probe --target=partmap /boot 2>/dev/null || true)"
+        # shellcheck disable=SC2086
+        for fsmod in $partmap; do
+            grub_insmods+=$'\tinsmod part_'"${fsmod}"$'\n'
+        done
+        fsmod="$(grub-probe --target=fs /boot 2>/dev/null || true)"
+        if [ -n "$fsmod" ]; then
+            grub_insmods+=$'\tinsmod '"${fsmod}"$'\n'
+        fi
+    fi
+    if [ -z "$grub_insmods" ]; then
+        grub_insmods=$'\tinsmod part_gpt\n\tinsmod ext2\n'
+    fi
+
+    stage_cmdline="modprobe.blacklist=nvidia,nvidia_drm,nvidia_modeset,nvidia_uvm"
+
+    grub_entry() { # grub_entry LABEL EXTRA_CMDLINE
+        local label="$1" extra="$2"
+        cat <<EOF
+
+menuentry '${grub_dist} — nvidia_rs Desktop (${label})' --class arch --class gnu-linux --class gnu --class os {
+	load_video
+	set gfxpayload=keep
+	insmod gzio
+${grub_insmods}	search --no-floppy --fs-uuid --set=root ${boot_uuid}
+	linux ${boot_prefix}/${KERNEL_FILE} root=UUID=${root_uuid} rw ${kernel_cmdline} ${extra}
+	initrd ${boot_prefix}/${INITRD_FILE}
+}
+EOF
+    }
+
+    install -d -m 0755 /etc/nvdriver
+    config_tmp="$(mktemp /etc/nvdriver/.desktop.conf.XXXXXX)"
+    {
+        echo "# Managed by nvdriver-desktop-boot. Used by nvidia-rs-boot.service."
+        printf "NV_RS_PCI_TARGET='%s'\n" "$pci_target"
+        if [ -n "$default_stage" ]; then
+            printf "NV_RS_DEFAULT_STAGE='%s'\n" "$default_stage"
+        fi
+    } > "$config_tmp"
+    chmod 0644 "$config_tmp"
+    mv -f "$config_tmp" "$CONFIG"
+
+    tmp="$(mktemp /etc/grub.d/.42_nvidia_rs.XXXXXX)"
+    {
+        cat <<'EOF'
+#!/bin/sh
+exec tail -n +3 $0
+# Managed by nvdriver-desktop-boot; do not edit manually.
+EOF
+        if [ "$stage1_ok" -eq 1 ]; then
+            grub_entry "Stage 1" "${stage_cmdline} nv_rs_desktop=stage1"
+        fi
+        grub_entry "Stage 2" "${stage_cmdline} nv_rs_desktop=stage2"
+        grub_entry "Stock NVIDIA fallback" "nv_rs_desktop=stock modprobe.blacklist=nvidia_rs,nvidia_rs_modeset,nvidia_rs_modeset_bridge,nvidia_rs_drm,nvidia_rs_peermem"
+    } > "$tmp"
+    chmod 0755 "$tmp"
+    mv -f "$tmp" "$GRUB_ENTRIES"
+
+    echo "installed ${GRUB_ENTRIES} for kernel ${kver} (PCI target ${pci_target})"
+    if [ "$stage1_ok" -eq 1 ]; then
+        echo "published Stage 1 and Stage 2 entries"
+    else
+        echo "published Stage 2 only: Stage 1 needs nvidia_rs_modeset_bridge.ko and matching stock modeset/drm modules"
+    fi
+    if [ "$stock_ok" -ne 1 ]; then
+        echo "note: no stock NVIDIA modules were found for ${kver}; the stock fallback entry needs them installed (for example nvidia-580xx-dkms)" >&2
+    fi
+    grub_update
+}
+
+do_remove() {
+    if [ -f "$GRUB_ENTRIES" ]; then
+        rm -f "$GRUB_ENTRIES"
+        echo "removed ${GRUB_ENTRIES}"
+    else
+        echo "no ${GRUB_ENTRIES} to remove"
+    fi
+    if [ -f "$CONFIG" ]; then
+        rm -f "$CONFIG"
+        rmdir /etc/nvdriver 2>/dev/null || true
+        echo "removed ${CONFIG}"
+    fi
+    grub_update
+}
+
+case "$ACTION" in
+    install) do_install ;;
+    remove) do_remove ;;
+    status) do_status ;;
+esac
