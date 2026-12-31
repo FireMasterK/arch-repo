@@ -1,4 +1,0 @@
-glibc 2.44+r95+ga19add984c22-1 2.44+r118+gac9a357efef1-1
-libngtcp2 1.27.0-1 1.27.1-1
-systemd 263-1 263-2
-systemd-libs 263-1 263-2
