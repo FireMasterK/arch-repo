@@ -1,6 +1,6 @@
 pkgbase = braid
 	pkgdesc = Integrate your phone with your GNOME desktop using the KDE Connect protocol
-	pkgver = 0.1.0.r39.gd52ef08296
+	pkgver = 0.1.0.r45.gc3ce363240
 	pkgrel = 1
 	url = https://github.com/FireMasterK/braid
 	arch = x86_64
@@ -28,7 +28,7 @@ pkgbase = braid
 	optdepends = ydotool: remote keyboard and pointer input on Wayland
 	options = !debug
 	options = !lto
-	source = braid-d52ef0829667c5b54e99749980c81a81b55a06a2.tar.gz::https://github.com/FireMasterK/braid/archive/d52ef0829667c5b54e99749980c81a81b55a06a2.tar.gz
-	sha256sums = 272fa6938a0f399c066d88981c2fe25a28b616f5a5b4cf47c48205bbbb7aa78a
+	source = braid-c3ce3632401d94c46447371f6235f0a65bad024a.tar.gz::https://github.com/FireMasterK/braid/archive/c3ce3632401d94c46447371f6235f0a65bad024a.tar.gz
+	sha256sums = b888d6b434a3b810a299608b73cd018cc1bdcedcad68285f7634ed31629deadf
 
 pkgname = braid

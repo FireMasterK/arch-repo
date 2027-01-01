@@ -5,7 +5,7 @@
 # update.sh).
 
 pkgname=braid-gnome-extension
-pkgver=0.1.0.r39.gd52ef08296
+pkgver=0.1.0.r45.gc3ce363240
 pkgrel=1
 pkgdesc='GNOME Shell integration for Braid (KDE Connect for GNOME)'
 arch=('any')
@@ -16,11 +16,11 @@ makedepends=('bun' 'glib2')
 options=('!strip' '!debug')
 
 # Updated by update.sh; the tarball is pinned by commit, not by branch.
-_commit=d52ef0829667c5b54e99749980c81a81b55a06a2
+_commit=c3ce3632401d94c46447371f6235f0a65bad024a
 _upstream="braid-$_commit"
 
 source=("$_upstream.tar.gz::https://github.com/FireMasterK/braid/archive/$_commit.tar.gz")
-sha256sums=('272fa6938a0f399c066d88981c2fe25a28b616f5a5b4cf47c48205bbbb7aa78a')
+sha256sums=('b888d6b434a3b810a299608b73cd018cc1bdcedcad68285f7634ed31629deadf')
 
 build() {
   cd "$_upstream/extension"

@@ -12,7 +12,7 @@
 # from the x86_64_v3 repository where CachyOS publishes these kernels.
 
 pkgname=nvdriver-cachyos
-pkgver=0.5.0.r573.g2e9321e1f3
+pkgver=0.5.0.r637.g94cd77f55c
 pkgrel=1
 pkgdesc='Clean-room Rust NVIDIA kernel driver, precompiled for linux-cachyos'
 arch=('x86_64')
@@ -20,7 +20,7 @@ url='https://github.com/nvdriver/nvdriver'
 license=('MIT' 'GPL-2.0-only')
 
 # Updated by update.sh: the upstream snapshot, and the kernel this build targets.
-_commit=2e9321e1f35c19331dae925da2354b5b1391cd29
+_commit=94cd77f55c52986f27f5b4e472de44ab5af7a2c3
 _kernelver=7.4.0-6
 _headers="https://mirror.cachyos.org/repo/x86_64_v3/cachyos-v3/linux-cachyos-headers-${_kernelver}-x86_64_v3.pkg.tar.zst"
 
@@ -64,7 +64,7 @@ kernelrel() {
 
 source=("$_upstream.tar.gz::https://github.com/nvdriver/nvdriver/archive/$_commit.tar.gz"
   "linux-cachyos-headers-$_kernelver-x86_64_v3.pkg.tar.zst::$_headers")
-sha256sums=('c3acce4e5ac6c0fc22109ea07378854cd573cbf84435ccb650d9f426010e4ea6'
+sha256sums=('4cc00e6d8452483c761da41b2a62caf78fb78cc1567ebcb18a5f1f8b8d17e1d3'
             '2481805f3d3f4fdf018f15c07221db10cc3421ced73cf116d52b8c4a3044cbb7')
 
 build() {
