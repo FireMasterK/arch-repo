@@ -4,7 +4,7 @@
 # main (see update.sh).
 
 pkgname=braid-nautilus
-pkgver=0.1.0.r27.gf4f53b83e5
+pkgver=0.1.0.r39.gd52ef08296
 pkgrel=1
 pkgdesc='Nautilus "Send to Device" extension for Braid'
 arch=('any')
@@ -14,11 +14,11 @@ depends=('braid' 'nautilus-python')
 options=('!strip' '!debug')
 
 # Updated by update.sh; the tarball is pinned by commit, not by branch.
-_commit=f4f53b83e5c60fe91fd24c2930200e57be37f00a
+_commit=d52ef0829667c5b54e99749980c81a81b55a06a2
 _upstream="braid-$_commit"
 
 source=("$_upstream.tar.gz::https://github.com/FireMasterK/braid/archive/$_commit.tar.gz")
-sha256sums=('a4d4aa207344348ccdc9be725987e63370f2776079170862fc580f710c18367d')
+sha256sums=('272fa6938a0f399c066d88981c2fe25a28b616f5a5b4cf47c48205bbbb7aa78a')
 
 # Nothing is compiled, but the empty build() marks this as a source package so
 # pushes that edit the package rebuild and test it.
