@@ -1,10 +1,11 @@
 pkgbase = grok-build
 	pkgdesc = AI-first coding environment
 	pkgver = 3.37.9
-	pkgrel = 1
+	pkgrel = 2
 	url = https://www.cursor.com
 	arch = x86_64
 	license = LicenseRef-Cursor_EULA
+	makedepends = gcc
 	depends = xdg-utils
 	depends = ripgrep
 	depends = electron43
@@ -24,9 +25,13 @@ pkgbase = grok-build
 	source = code.sh
 	source = code.mjs
 	source = rg.sh
+	source = ksm-shim.c
+	source = ksm-launcher.sh
 	sha256sums = e10463f346fa8145c68027cdb0c4033fecf523646c8984a617984e9ef7f69599
 	sha256sums = 5da1525b5fe804b9192c05e1cbf8d751d852e3717fb2787c7ffe98fd5d93e8c1
 	sha256sums = 1ffe389c5caeb1b022cd5ee8616cab62fba168c5efba88d119db9b483878b941
 	sha256sums = 726022284725e2e971a17b9f900b90ae993ee70127fca2f6adb89e2f7e0a3610
+	sha256sums = b8efc2e6ba491abea82c56ee6298b58d782bcc13bc2b8dfff2c7623bee717e8e
+	sha256sums = d05536749e5b298578a3937e6c9cb57efaa65e9b0a424513a0bf2f5cbee49b7c
 
 pkgname = grok-build
