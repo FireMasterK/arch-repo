@@ -1,7 +1,7 @@
 pkgbase = gnome-text-editor-without-save-dialog
 	pkgdesc = Simple text editor for the GNOME desktop, without the save dialog on close
-	pkgver = 51.0
-	pkgrel = 8
+	pkgver = 51.1
+	pkgrel = 1
 	url = https://apps.gnome.org/TextEditor/
 	arch = x86_64
 	license = GPL-3.0-or-later
@@ -36,9 +36,9 @@ pkgbase = gnome-text-editor-without-save-dialog
 	conflicts = gnome-text-editor
 	options = !debug
 	options = !lto
-	source = gnome-text-editor-51.0.tar.gz::https://gitlab.gnome.org/GNOME/gnome-text-editor/-/archive/51.0/gnome-text-editor-51.0.tar.gz
+	source = gnome-text-editor-51.1.tar.gz::https://gitlab.gnome.org/GNOME/gnome-text-editor/-/archive/51.1/gnome-text-editor-51.1.tar.gz
 	source = avoid_save_dialog_on_close.patch
-	sha256sums = 438bf492db7a98589d0c00fb4edcc7fda7cceaf99bf30ee022b1423e54e1f35d
+	sha256sums = 9e8197c183338369cedb78c9a35aaccc2b9ac4de7adbfd94884051ec1be31f16
 	sha256sums = 5f4e4b5a952dbe6a9fc813c4b1dbf89782b711a2faf7a809f1a70542bc5e170a
 
 pkgname = gnome-text-editor-without-save-dialog
