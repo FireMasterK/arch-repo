@@ -1,6 +1,6 @@
 pkgbase = braid-gnome-extension
 	pkgdesc = GNOME Shell integration for Braid (KDE Connect for GNOME)
-	pkgver = 0.1.0.r46.g1e8e36ee51
+	pkgver = 0.1.0.r47.gea9ee240a8
 	pkgrel = 1
 	url = https://github.com/FireMasterK/braid
 	arch = any
@@ -11,7 +11,7 @@ pkgbase = braid-gnome-extension
 	depends = gnome-shell
 	options = !strip
 	options = !debug
-	source = braid-1e8e36ee51dd25510573332fb13702a135428282.tar.gz::https://github.com/FireMasterK/braid/archive/1e8e36ee51dd25510573332fb13702a135428282.tar.gz
-	sha256sums = 4899397ac3b03c2df54420d4e6b0428af1a872f3aad7af9b6f0def85bb836b30
+	source = braid-ea9ee240a82d6de2bc88ef0081e91782fa481ab9.tar.gz::https://github.com/FireMasterK/braid/archive/ea9ee240a82d6de2bc88ef0081e91782fa481ab9.tar.gz
+	sha256sums = 91f841f9a52d03ab86387643f447b2b40d1ebe44cb32b0cd4e6a2058856419eb
 
 pkgname = braid-gnome-extension
